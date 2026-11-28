@@ -163,7 +163,7 @@
     },
 
     /**
-     * Format extracted transcript or interactive reading data into Markdown.
+     * Format extracted transcript, interactive reading, or quiz data into Markdown.
      */
     formatMarkdown({
       title = "Untitled Session",
@@ -175,6 +175,7 @@
       videoUrl = "",
       cues = [],
       bodyMarkdown = "",
+      quiz = null,
       contentType = "video",
       includeTimestamps = true,
       date = new Date().toISOString().slice(0, 10)
@@ -185,15 +186,66 @@
       if (course) lines.push(`- **Curso:** ${course}`);
       if (module) lines.push(`- **Módulo:** ${module}`);
       if (platform) lines.push(`- **Plataforma:** ${platform}`);
-      lines.push(
+      const typeLabel =
         contentType === "html_bundle"
-          ? "- **Tipo:** Lectura interactiva"
-          : "- **Tipo:** Video (Transcript)"
-      );
+          ? "Lectura interactiva"
+          : contentType === "quiz"
+            ? "Quiz"
+            : "Video (Transcript)";
+      lines.push(`- **Tipo:** ${typeLabel}`);
+      if (contentType === "quiz" && quiz && typeof quiz.passingPercentage === "number") {
+        lines.push(`- **Porcentaje mínimo:** ${quiz.passingPercentage}%`);
+      }
       if (url) lines.push(`- **URL:** ${url}`);
       const normalizedVideo = this.normalizeVideoUrl(videoUrl);
       if (normalizedVideo) lines.push(`- **Video:** ${normalizedVideo}`);
       lines.push(`- **Fecha:** ${date}`);
+
+      if (contentType === "quiz" && quiz && Array.isArray(quiz.items) && quiz.items.length > 0) {
+        lines.push("", "---", "");
+        quiz.items.forEach((item, index) => {
+          const itemTypeLabel =
+            item.itemType === "multiple-choice"
+              ? "Opción única"
+              : item.itemType === "multiple-select"
+                ? "Selección múltiple"
+                : item.itemType || "Pregunta";
+
+          lines.push(`## Pregunta ${index + 1} *(${itemTypeLabel})*`, "");
+          const cleanStem = String(item.stem || "")
+            .replace(/<[^>]+>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+          if (cleanStem) {
+            lines.push(cleanStem, "");
+          }
+
+          const selectedSet = new Set((item.selectedIds || []).map(String));
+          if (Array.isArray(item.options)) {
+            for (const opt of item.options) {
+              const checked = selectedSet.has(String(opt.id)) ? "x" : " ";
+              const cleanOpt = String(opt.title || "")
+                .replace(/<[^>]+>/g, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+              lines.push(`- [${checked}] ${cleanOpt}`);
+            }
+          }
+
+          if (item.isSubmitted && typeof item.isCorrect === "boolean") {
+            lines.push("", `> **Resultado:** ${item.isCorrect ? "Correcta" : "Incorrecta"}`);
+          }
+          if (item.feedback && String(item.feedback).trim()) {
+            const cleanFeedback = String(item.feedback)
+              .replace(/<[^>]+>/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            lines.push("", `> **Feedback:** ${cleanFeedback}`);
+          }
+          lines.push("");
+        });
+        return lines.join("\n");
+      }
 
       if (bodyMarkdown && String(bodyMarkdown).trim()) {
         let body = String(bodyMarkdown).trim();

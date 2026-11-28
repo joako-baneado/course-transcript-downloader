@@ -115,6 +115,10 @@ async function refreshPageStatus() {
           els.sessionCues.textContent = `Lectura interactiva · ${res.wordCount} palabras${videoPart}${
             res.alreadyDownloaded ? " · Ya descargado" : ""
           }`;
+        } else if (res.contentType === "quiz") {
+          els.sessionCues.textContent = `Quiz · ${res.quizCount} preguntas${
+            res.alreadyDownloaded ? " · Ya descargado" : ""
+          }`;
         } else {
           els.sessionCues.textContent = `${res.cueCount} líneas detectadas${
             res.alreadyDownloaded ? " · Ya descargado" : ""

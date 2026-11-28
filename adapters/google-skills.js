@@ -302,6 +302,75 @@
     return "";
   }
 
+  function parseJsonProp(el, propName, attrName) {
+    if (el && el[propName] && typeof el[propName] === "object") {
+      return el[propName];
+    }
+    const raw =
+      el && el.getAttribute
+        ? el.getAttribute(attrName) || el.getAttribute(attrName.toLowerCase())
+        : "";
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractQuizData() {
+    const quizEl = CTD.queryAllDeep("ql-quiz")[0];
+    if (!quizEl) return null;
+
+    const quizVersion = parseJsonProp(quizEl, "quizVersion", "quizVersion");
+    if (!quizVersion || !Array.isArray(quizVersion.quizItems) || quizVersion.quizItems.length === 0) {
+      return null;
+    }
+
+    const quizResponse = parseJsonProp(quizEl, "quizResponse", "quizResponse") || {};
+    const respByItemId = new Map();
+    if (Array.isArray(quizResponse.itemResponses)) {
+      for (const r of quizResponse.itemResponses) {
+        if (r && r.quizItemId != null) {
+          respByItemId.set(String(r.quizItemId), r);
+        }
+      }
+    }
+
+    const items = quizVersion.quizItems.map((item) => {
+      const resp = respByItemId.get(String(item.id)) || {};
+      const selectedIds = [];
+      if (resp.choiceId != null) selectedIds.push(String(resp.choiceId));
+      if (Array.isArray(resp.choiceIds)) {
+        for (const cid of resp.choiceIds) {
+          if (cid != null) selectedIds.push(String(cid));
+        }
+      }
+
+      return {
+        id: String(item.id || ""),
+        itemType: item.itemType || "multiple-choice",
+        stem: item.stem || "",
+        options: Array.isArray(item.options)
+          ? item.options.map((o) => ({ id: String(o.id || ""), title: o.title || "" }))
+          : [],
+        selectedIds,
+        isSubmitted: Boolean(resp.isSubmitted || quizResponse.isSubmitted),
+        isCorrect: typeof resp.isCorrect === "boolean" ? resp.isCorrect : undefined,
+        feedback: resp.feedback || ""
+      };
+    });
+
+    return {
+      passingPercentage:
+        typeof quizVersion.passingPercentage === "number"
+          ? quizVersion.passingPercentage
+          : undefined,
+      isSubmitted: Boolean(quizResponse.isSubmitted),
+      items
+    };
+  }
+
   function isElementDisabled(el) {
     if (!el) return true;
     if (el.disabled === true) return true;
@@ -338,6 +407,22 @@
           'ql-iframe.html-bundle-iframe, ql-iframe[src*="cloud-training"], iframe[src*="cloud-training"]'
         ).length > 0
       );
+    },
+
+    extractQuiz() {
+      const quiz = extractQuizData();
+      if (!quiz) return null;
+      const meta = extractMetadata();
+      return {
+        contentType: "quiz",
+        platform: "Google Skills",
+        learningPath: meta.learningPath,
+        course: meta.course,
+        module: meta.module,
+        title: meta.title,
+        url: location.href,
+        quiz
+      };
     },
 
     extract() {

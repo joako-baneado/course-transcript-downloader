@@ -52,6 +52,13 @@
       };
     }
 
+    if (typeof activeAdapter.extractQuiz === "function") {
+      const quizExtracted = activeAdapter.extractQuiz();
+      if (quizExtracted && quizExtracted.quiz && quizExtracted.quiz.items.length > 0) {
+        return quizExtracted;
+      }
+    }
+
     if (
       latestBundlePayload &&
       latestBundlePayload.markdownBody &&
@@ -183,7 +190,11 @@
       const res = await performDownload(extracted, { isAuto: true });
       if (res?.ok && !res.skipped) {
         const label =
-          extracted.contentType === "html_bundle" ? "Lectura guardada" : "Transcript descargado";
+          extracted.contentType === "html_bundle"
+            ? "Lectura guardada"
+            : extracted.contentType === "quiz"
+              ? "Quiz guardado"
+              : "Transcript descargado";
         showToast(`✓ ${label} (.md): ${extracted.title}`);
       }
     }
@@ -194,7 +205,9 @@
     const sig = extracted
       ? extracted.contentType === "html_bundle"
         ? `${buildLessonKey(extracted)}|bundle|${extracted.wordCount}|${extracted.videoCount}`
-        : `${buildLessonKey(extracted)}|video|${extracted.cues.length}|${extracted.cues[0]?.text || ""}`
+        : extracted.contentType === "quiz"
+          ? `${buildLessonKey(extracted)}|quiz|${extracted.quiz.items.length}`
+          : `${buildLessonKey(extracted)}|video|${extracted.cues.length}|${extracted.cues[0]?.text || ""}`
       : "";
 
     if (sig && sig !== lastCueSignature) {
@@ -231,7 +244,9 @@
         const sizeSig =
           extracted.contentType === "html_bundle"
             ? extracted.wordCount
-            : extracted.cues.length;
+            : extracted.contentType === "quiz"
+              ? extracted.quiz.items.length
+              : extracted.cues.length;
         const sig = `${extracted.title}|${extracted.contentType}|${sizeSig}`;
         if (sig === prevSig) {
           stableChecks += 1;
@@ -388,6 +403,7 @@
             hasTranscript: Boolean(extracted),
             contentType: extracted?.contentType || null,
             cueCount: extracted?.cues ? extracted.cues.length : 0,
+            quizCount: extracted?.quiz?.items ? extracted.quiz.items.length : 0,
             wordCount: extracted?.wordCount || 0,
             videoCount: extracted?.videoCount || 0,
             subtitleCount: extracted?.subtitleCount || 0,
@@ -418,7 +434,11 @@
           const res = await performDownload(extracted, { isAuto: false });
           if (res?.ok) {
             const label =
-              extracted.contentType === "html_bundle" ? "Lectura guardada" : "Transcript descargado";
+              extracted.contentType === "html_bundle"
+                ? "Lectura guardada"
+                : extracted.contentType === "quiz"
+                  ? "Quiz guardado"
+                  : "Transcript descargado";
             showToast(`✓ ${label} (.md): ${extracted.title}`);
           }
           sendResponse(res);
