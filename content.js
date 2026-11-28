@@ -11,6 +11,80 @@
   let lastCueSignature = "";
   let batchRunning = false;
   let toastTimeout = null;
+  let latestBundlePayload = null;
+  let lastUrlScope = `${location.pathname}${location.search}`;
+
+  function resetBundleIfNavigated() {
+    const scope = `${location.pathname}${location.search}`;
+    if (scope !== lastUrlScope) {
+      lastUrlScope = scope;
+      latestBundlePayload = null;
+    }
+  }
+
+  function requestBundleFromFrames(includeTimestamps = true) {
+    const iframes = CTD.queryAllDeep("iframe");
+    for (const iframe of iframes) {
+      try {
+        if (iframe.contentWindow) {
+          iframe.contentWindow.postMessage(
+            {
+              source: "CTD_HOST",
+              type: "REQUEST_BUNDLE_EXTRACT",
+              includeTimestamps
+            },
+            "*"
+          );
+        }
+      } catch (_) {
+        // Ignore cross-origin errors
+      }
+    }
+  }
+
+  function extractCurrentSession() {
+    resetBundleIfNavigated();
+    const videoExtracted = activeAdapter.extract();
+    if (videoExtracted && videoExtracted.cues && videoExtracted.cues.length > 0) {
+      return {
+        contentType: "video",
+        ...videoExtracted
+      };
+    }
+
+    if (
+      latestBundlePayload &&
+      latestBundlePayload.markdownBody &&
+      latestBundlePayload.wordCount >= 10
+    ) {
+      const meta =
+        typeof activeAdapter.extractMetadata === "function"
+          ? activeAdapter.extractMetadata()
+          : { learningPath: "", course: "", module: "", title: document.title };
+      return {
+        contentType: "html_bundle",
+        platform: activeAdapter.name,
+        learningPath: meta.learningPath || "",
+        course: meta.course || "",
+        module: meta.module || "",
+        title: meta.title || document.title,
+        url: location.href,
+        bodyMarkdown: latestBundlePayload.markdownBody,
+        wordCount: latestBundlePayload.wordCount,
+        videoCount: latestBundlePayload.videoCount || 0,
+        subtitleCount: latestBundlePayload.subtitleCount || 0
+      };
+    }
+
+    return null;
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.origin !== "https://storage.googleapis.com") return;
+    if (event.data?.source !== "CTD_HTML_BUNDLE" || event.data?.type !== "BUNDLE_CONTENT") return;
+    latestBundlePayload = event.data.payload || null;
+    scheduleStabilizationCheck();
+  });
 
   function buildLessonKey(extracted) {
     const baseUrl = `${location.origin}${location.pathname}${location.search}`;
@@ -59,6 +133,15 @@
     const state = await sendRuntimeMessage({ type: "GET_STATE" });
     const includeTimestamps = state?.settings?.includeTimestamps !== false;
 
+    if (extracted.contentType === "html_bundle" && activeAdapter.hasHtmlBundle && activeAdapter.hasHtmlBundle()) {
+      requestBundleFromFrames(includeTimestamps);
+      await wait(250);
+      const refreshed = extractCurrentSession();
+      if (refreshed) {
+        extracted = refreshed;
+      }
+    }
+
     const markdown = CTD.formatMarkdown({
       ...extracted,
       includeTimestamps
@@ -84,8 +167,8 @@
   }
 
   async function onTranscriptStabilized() {
-    const extracted = activeAdapter.extract();
-    if (!extracted || extracted.cues.length === 0) return;
+    const extracted = extractCurrentSession();
+    if (!extracted) return;
 
     const state = await sendRuntimeMessage({ type: "GET_STATE" });
     if (state?.batchState?.active) {
@@ -98,15 +181,19 @@
     if (state?.settings?.autoDownload) {
       const res = await performDownload(extracted, { isAuto: true });
       if (res?.ok && !res.skipped) {
-        showToast(`✓ Transcript descargado (.md): ${extracted.title}`);
+        const label =
+          extracted.contentType === "html_bundle" ? "Lectura guardada" : "Transcript descargado";
+        showToast(`✓ ${label} (.md): ${extracted.title}`);
       }
     }
   }
 
   function scheduleStabilizationCheck() {
-    const extracted = activeAdapter.extract();
+    const extracted = extractCurrentSession();
     const sig = extracted
-      ? `${buildLessonKey(extracted)}|${extracted.cues.length}|${extracted.cues[0]?.text || ""}`
+      ? extracted.contentType === "html_bundle"
+        ? `${buildLessonKey(extracted)}|bundle|${extracted.wordCount}|${extracted.videoCount}`
+        : `${buildLessonKey(extracted)}|video|${extracted.cues.length}|${extracted.cues[0]?.text || ""}`
       : "";
 
     if (sig && sig !== lastCueSignature) {
@@ -134,9 +221,17 @@
       const state = await sendRuntimeMessage({ type: "GET_STATE" });
       if (!state?.batchState?.active) return null;
 
-      const extracted = activeAdapter.extract();
-      if (extracted && extracted.cues.length > 0) {
-        const sig = `${extracted.title}|${extracted.cues.length}`;
+      if (activeAdapter.hasHtmlBundle && activeAdapter.hasHtmlBundle() && !latestBundlePayload) {
+        requestBundleFromFrames(state?.settings?.includeTimestamps !== false);
+      }
+
+      const extracted = extractCurrentSession();
+      if (extracted) {
+        const sizeSig =
+          extracted.contentType === "html_bundle"
+            ? extracted.wordCount
+            : extracted.cues.length;
+        const sig = `${extracted.title}|${extracted.contentType}|${sizeSig}`;
         if (sig === prevSig) {
           stableChecks += 1;
           if (stableChecks >= 2) {
@@ -146,22 +241,22 @@
           prevSig = sig;
           stableChecks = 0;
         }
-      } else if (Date.now() - start > 4000) {
-        // Likely a reading or quiz without transcript
+      } else if (Date.now() - start > 5000 && !(activeAdapter.hasHtmlBundle && activeAdapter.hasHtmlBundle())) {
+        // Likely a quiz without transcript or html_bundle
         return null;
       }
 
       await wait(600);
     }
 
-    return activeAdapter.extract();
+    return extractCurrentSession();
   }
 
   async function waitForLessonChange(prevKey, maxWaitMs = 10000) {
     const start = Date.now();
     while (Date.now() - start < maxWaitMs) {
       await wait(500);
-      const extracted = activeAdapter.extract();
+      const extracted = extractCurrentSession();
       const currentUrl = `${location.origin}${location.pathname}${location.search}`;
       const currentKey = extracted
         ? buildLessonKey(extracted)
@@ -192,7 +287,7 @@
           ? buildLessonKey(extracted)
           : `${location.origin}${location.pathname}${location.search}`;
 
-        if (extracted && extracted.cues.length > 0 && !visited.has(currentKey)) {
+        if (extracted && !visited.has(currentKey)) {
           const res = await performDownload(extracted, { isAuto: false });
           if (res?.ok && !res.skipped) {
             count += 1;
@@ -271,20 +366,34 @@
     (async () => {
       switch (msg?.type) {
         case "GET_PAGE_STATUS": {
-          const extracted = activeAdapter.extract();
           const state = await sendRuntimeMessage({ type: "GET_STATE" });
+          if (activeAdapter.hasHtmlBundle && activeAdapter.hasHtmlBundle() && !latestBundlePayload) {
+            requestBundleFromFrames(state?.settings?.includeTimestamps !== false);
+            await wait(350);
+          }
+
+          const extracted = extractCurrentSession();
+          const fallbackMeta =
+            typeof activeAdapter.extractMetadata === "function"
+              ? activeAdapter.extractMetadata()
+              : { learningPath: "", course: "", module: "", title: document.title };
           const key = extracted ? buildLessonKey(extracted) : "";
           const alreadyDownloaded = Boolean(key && state?.downloadedHistory?.[key]);
+
           sendResponse({
             ok: true,
             supported: true,
             platform: activeAdapter.name,
-            hasTranscript: Boolean(extracted && extracted.cues.length > 0),
-            cueCount: extracted ? extracted.cues.length : 0,
-            title: extracted?.title || document.title,
-            learningPath: extracted?.learningPath || "",
-            course: extracted?.course || "",
-            module: extracted?.module || "",
+            hasTranscript: Boolean(extracted),
+            contentType: extracted?.contentType || null,
+            cueCount: extracted?.cues ? extracted.cues.length : 0,
+            wordCount: extracted?.wordCount || 0,
+            videoCount: extracted?.videoCount || 0,
+            subtitleCount: extracted?.subtitleCount || 0,
+            title: extracted?.title || fallbackMeta.title || document.title,
+            learningPath: extracted?.learningPath || fallbackMeta.learningPath || "",
+            course: extracted?.course || fallbackMeta.course || "",
+            module: extracted?.module || fallbackMeta.module || "",
             alreadyDownloaded,
             hasNext: Boolean(activeAdapter.getNextControl())
           });
@@ -292,14 +401,24 @@
         }
 
         case "MANUAL_DOWNLOAD": {
-          const extracted = activeAdapter.extract();
-          if (!extracted || extracted.cues.length === 0) {
-            sendResponse({ ok: false, error: "No se detectó ningún transcript en esta sesión." });
+          const state = await sendRuntimeMessage({ type: "GET_STATE" });
+          if (activeAdapter.hasHtmlBundle && activeAdapter.hasHtmlBundle() && !latestBundlePayload) {
+            requestBundleFromFrames(state?.settings?.includeTimestamps !== false);
+            for (let i = 0; i < 6 && !latestBundlePayload; i++) {
+              await wait(250);
+            }
+          }
+
+          const extracted = extractCurrentSession();
+          if (!extracted) {
+            sendResponse({ ok: false, error: "No se detectó contenido ni transcript en esta sesión." });
             break;
           }
           const res = await performDownload(extracted, { isAuto: false });
           if (res?.ok) {
-            showToast(`✓ Transcript descargado (.md): ${extracted.title}`);
+            const label =
+              extracted.contentType === "html_bundle" ? "Lectura guardada" : "Transcript descargado";
+            showToast(`✓ ${label} (.md): ${extracted.title}`);
           }
           sendResponse(res);
           break;

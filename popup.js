@@ -110,12 +110,19 @@ async function refreshPageStatus() {
       els.sessionTitle.textContent = res.title || "Sesión actual";
 
       if (res.hasTranscript) {
-        els.sessionCues.textContent = `${res.cueCount} líneas detectadas${
-          res.alreadyDownloaded ? " · Ya descargado" : ""
-        }`;
+        if (res.contentType === "html_bundle") {
+          const videoPart = res.videoCount > 0 ? ` · ${res.videoCount} video(s)` : "";
+          els.sessionCues.textContent = `Lectura interactiva · ${res.wordCount} palabras${videoPart}${
+            res.alreadyDownloaded ? " · Ya descargado" : ""
+          }`;
+        } else {
+          els.sessionCues.textContent = `${res.cueCount} líneas detectadas${
+            res.alreadyDownloaded ? " · Ya descargado" : ""
+          }`;
+        }
         els.btnDownloadNow.disabled = false;
       } else {
-        els.sessionCues.textContent = "Sin transcript detectado en esta sesión";
+        els.sessionCues.textContent = "Sin contenido ni transcript detectado en esta sesión";
         els.btnDownloadNow.disabled = true;
       }
 

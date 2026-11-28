@@ -32,12 +32,31 @@
     return null;
   }
 
+  function extractTextExcludingIcons(el) {
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        parts.push(node.nodeValue || "");
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (tag === "QL-ICON" || tag === "QL-ICON-BUTTON" || tag === "SVG") return;
+      for (const child of node.childNodes) {
+        walk(child);
+      }
+    };
+    walk(el);
+    return normalizeText(parts.join(" "));
+  }
+
   function extractBreadcrumbs() {
     const selectors = [
+      'nav[aria-label*="breadcrumb" i] li',
       'nav[aria-label*="breadcrumb" i] a',
-      'nav[aria-label*="breadcrumb" i] span',
-      '[class*="breadcrumb" i] a',
       '[class*="breadcrumb" i] li',
+      '[class*="breadcrumb" i] a',
       'ql-breadcrumbs a',
       'ql-breadcrumbs span'
     ];
@@ -47,11 +66,13 @@
     const seen = new Set();
 
     for (const el of rawElements) {
-      // Prefer leaf-ish elements to avoid concatenated parent breadcrumb text
-      if (el.querySelector && el.querySelector("a, li")) continue;
-      const text = normalizeText(el.textContent);
+      if (el.tagName === "QL-ICON" || el.tagName === "QL-ICON-BUTTON") continue;
+      if (el.tagName !== "LI" && el.closest && el.closest("li.breadcrumb-item")) continue;
+      const text = extractTextExcludingIcons(el);
       if (!text) continue;
-      if (/^(home|inicio|>|\/|›|chevron_right|arrow_forward)$/i.test(text)) continue;
+      if (/^(home|inicio|>|\/|›|chevron_right|arrow_forward|navigate_next|home_filled)$/i.test(text)) {
+        continue;
+      }
       if (seen.has(text)) continue;
       seen.add(text);
       items.push(text);
@@ -276,6 +297,18 @@
       } catch (_) {
         return false;
       }
+    },
+
+    extractMetadata() {
+      return extractMetadata();
+    },
+
+    hasHtmlBundle() {
+      return (
+        CTD.queryAllDeep(
+          'ql-iframe.html-bundle-iframe, ql-iframe[src*="cloud-training"], iframe[src*="cloud-training"]'
+        ).length > 0
+      );
     },
 
     extract() {

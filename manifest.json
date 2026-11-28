@@ -12,7 +12,8 @@
     "https://skills.google/*",
     "https://*.skills.google/*",
     "https://cloudskillsboost.google/*",
-    "https://*.cloudskillsboost.google/*"
+    "https://*.cloudskillsboost.google/*",
+    "https://storage.googleapis.com/cloud-training/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -44,6 +45,16 @@
         "adapters/google-skills.js",
         "content.js"
       ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://storage.googleapis.com/cloud-training/*"
+      ],
+      "js": [
+        "adapters/html-bundle-frame.js"
+      ],
+      "all_frames": true,
       "run_at": "document_idle"
     }
   ]

@@ -4,7 +4,7 @@ Extensión de Chrome (Manifest V3) para descargar automáticamente los transcrip
 
 ## Características
 
-- **Descarga automática con interruptor:** Al abrir una sesión con transcript, espera a que cargue y lo guarda automáticamente en `Descargas/<Curso>/<Lección>.md` sin duplicar sesiones ya descargadas.
+- **Descarga automática con interruptor:** Al abrir una sesión con transcript o lectura interactiva (`html_bundle`), espera a que cargue y lo guarda automáticamente en `Descargas/<Curso>/<Lección>.md` sin duplicar sesiones ya descargadas.
 - **Descarga manual y por lote:** Desde el popup puedes descargar la sesión actual o activar la descarga en lote para recorrer las sesiones siguientes (`Next`) automáticamente.
 - **Timestamps opcionales:** Interruptor para incluir o quitar marcas de tiempo (`00:00`) en el Markdown generado.
 - **Historial de descargas:** Lista las últimas descargas y permite limpiar el historial para volver a descargar sesiones automáticamente.

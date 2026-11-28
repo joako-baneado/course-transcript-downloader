@@ -131,7 +131,7 @@
     },
 
     /**
-     * Format extracted transcript data into Markdown.
+     * Format extracted transcript or interactive reading data into Markdown.
      */
     formatMarkdown({
       title = "Untitled Session",
@@ -141,6 +141,8 @@
       platform = "",
       url = "",
       cues = [],
+      bodyMarkdown = "",
+      contentType = "video",
       includeTimestamps = true,
       date = new Date().toISOString().slice(0, 10)
     } = {}) {
@@ -150,8 +152,17 @@
       if (course) lines.push(`- **Curso:** ${course}`);
       if (module) lines.push(`- **Módulo:** ${module}`);
       if (platform) lines.push(`- **Plataforma:** ${platform}`);
+      if (contentType === "html_bundle") {
+        lines.push(`- **Tipo:** Lectura interactiva`);
+      }
       if (url) lines.push(`- **URL:** ${url}`);
       lines.push(`- **Fecha:** ${date}`);
+
+      if (bodyMarkdown && String(bodyMarkdown).trim()) {
+        lines.push("", "---", "", String(bodyMarkdown).trim(), "");
+        return lines.join("\n");
+      }
+
       lines.push("", "---", "", "## Transcript", "");
 
       if (!Array.isArray(cues) || cues.length === 0) {
