@@ -185,9 +185,11 @@
       if (course) lines.push(`- **Curso:** ${course}`);
       if (module) lines.push(`- **Módulo:** ${module}`);
       if (platform) lines.push(`- **Plataforma:** ${platform}`);
-      if (contentType === "html_bundle") {
-        lines.push(`- **Tipo:** Lectura interactiva`);
-      }
+      lines.push(
+        contentType === "html_bundle"
+          ? "- **Tipo:** Lectura interactiva"
+          : "- **Tipo:** Video (Transcript)"
+      );
       if (url) lines.push(`- **URL:** ${url}`);
       const normalizedVideo = this.normalizeVideoUrl(videoUrl);
       if (normalizedVideo) lines.push(`- **Video:** ${normalizedVideo}`);

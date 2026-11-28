@@ -159,7 +159,7 @@
           const vtt = await resp.text();
           const parsed = parseVtt(vtt, includeTimestamps);
           if (parsed) {
-            return { markdown: `### Video\n\n${parsed}`, hasSubtitles: true };
+            return { markdown: `---\n\n### Transcript del video\n\n${parsed}\n\n---`, hasSubtitles: true };
           }
         }
       } catch (_) {}
@@ -258,8 +258,7 @@
       if (tag === "IFRAME") {
         if (isVideoIframe(node)) {
           videoCount += 1;
-          const rawSrc = node.getAttribute("src") || "";
-          const src = rawSrc.replace(/https:\/\/www\.youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11}).*/i, "https://www.youtube.com/watch?v=$1");
+          const src = node.getAttribute("src") || "";
           const title = node.getAttribute("title") || "Video embebido";
           pushBlock(src ? `> [${title}](${src})` : `> *${title}*`);
         }
