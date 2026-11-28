@@ -23,6 +23,13 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function isFullscreenActive() {
+    return Boolean(
+      typeof document !== "undefined" &&
+        (document.fullscreenElement || document.webkitFullscreenElement)
+    );
+  }
+
   function getAttr(el, name) {
     if (!el || typeof el.getAttribute !== "function") return "";
     return el.getAttribute(name) || "";
@@ -539,7 +546,7 @@
       }
 
       // Dynamic React tabs: click through each tab only when interactive clicking is explicitly allowed
-      if (!allowInteractiveClick) return false;
+      if (!allowInteractiveClick || isFullscreenActive()) return false;
 
       const originalActive = tabs.find((t) => getAttr(t, "aria-selected") === "true") || tabs[0];
       let extractedAny = false;
@@ -614,7 +621,7 @@
         return count > 0;
       }
 
-      if (!allowInteractiveClick) {
+      if (!allowInteractiveClick || isFullscreenActive()) {
         // Read-only fallback: extract whatever slide content is currently visible without clicking arrows/dots
         if (slides.length === 1) {
           const body = await extractSubtreeBlocks(slides[0], insideTranscript, true);
@@ -707,7 +714,13 @@
         }
 
         const wasCollapsed = getAttr(trigger, "aria-expanded") === "false";
-        if (!panel && allowInteractiveClick && wasCollapsed && typeof trigger.click === "function") {
+        if (
+          !panel &&
+          allowInteractiveClick &&
+          !isFullscreenActive() &&
+          wasCollapsed &&
+          typeof trigger.click === "function"
+        ) {
           trigger.click();
           await wait(100);
           if (controlsId && container.ownerDocument) {
@@ -728,6 +741,7 @@
 
         if (
           allowInteractiveClick &&
+          !isFullscreenActive() &&
           wasCollapsed &&
           getAttr(trigger, "aria-expanded") === "true" &&
           typeof trigger.click === "function"
@@ -895,9 +909,9 @@
     const interactedUrls = new Set();
 
     async function extractAndPost(force = false, allowClick = false) {
-      if (isExtracting) return;
+      if (isExtracting || isFullscreenActive()) return;
       isExtracting = true;
-      const canClickNow = allowClick && !interactedUrls.has(location.href);
+      const canClickNow = allowClick && !isFullscreenActive() && !interactedUrls.has(location.href);
       if (canClickNow) {
         interactedUrls.add(location.href);
       }
@@ -933,7 +947,7 @@
     }
 
     function scheduleExtract() {
-      if (isExtracting || Date.now() < ignoreMutationsUntil) return;
+      if (isExtracting || isFullscreenActive() || Date.now() < ignoreMutationsUntil) return;
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         extractAndPost(false, false).catch(() => {});

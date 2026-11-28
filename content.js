@@ -138,11 +138,21 @@
     return chrome.runtime.sendMessage(payload);
   }
 
+  function isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
   async function performDownload(extracted, { isAuto = false } = {}) {
     const state = await sendRuntimeMessage({ type: "GET_STATE" });
     const includeTimestamps = state?.settings?.includeTimestamps !== false;
 
-    if (extracted.contentType === "html_bundle" && activeAdapter.hasHtmlBundle && activeAdapter.hasHtmlBundle()) {
+    if (
+      !isAuto &&
+      !isFullscreenActive() &&
+      extracted.contentType === "html_bundle" &&
+      activeAdapter.hasHtmlBundle &&
+      activeAdapter.hasHtmlBundle()
+    ) {
       requestBundleFromFrames(includeTimestamps);
       await wait(250);
       const refreshed = extractCurrentSession();
@@ -177,6 +187,7 @@
   }
 
   async function onTranscriptStabilized() {
+    if (isFullscreenActive()) return;
     const extracted = extractCurrentSession();
     if (!extracted) return;
 
@@ -203,6 +214,7 @@
   }
 
   function scheduleStabilizationCheck() {
+    if (isFullscreenActive()) return;
     const extracted = extractCurrentSession();
     const sig = extracted
       ? extracted.contentType === "html_bundle"
