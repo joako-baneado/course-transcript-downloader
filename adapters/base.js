@@ -120,14 +120,25 @@
     },
 
     /**
+     * Format a path segment with optional 1-based zero-padded index (e.g. "01 - Intro").
+     */
+    formatNumberedSegment(name, index) {
+      const clean = this.sanitizePathSegment(name);
+      if (typeof index === "number" && Number.isFinite(index) && index > 0) {
+        return `${String(Math.floor(index)).padStart(2, "0")} - ${clean}`;
+      }
+      return clean;
+    },
+
+    /**
      * Build relative download path under Chrome's Downloads directory.
      */
     buildDownloadPath(meta = {}) {
-      const lesson = this.sanitizePathSegment(meta.title || "session");
+      const lesson = this.formatNumberedSegment(meta.title || "session", meta.lessonIndex);
       if (meta.course && String(meta.course).trim()) {
         const courseSeg = this.sanitizePathSegment(meta.course);
         if (meta.module && String(meta.module).trim()) {
-          const moduleSeg = this.sanitizePathSegment(meta.module);
+          const moduleSeg = this.formatNumberedSegment(meta.module, meta.moduleIndex);
           return `${courseSeg}/${moduleSeg}/${lesson}.md`;
         }
         return `${courseSeg}/${lesson}.md`;

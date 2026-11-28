@@ -101,13 +101,15 @@
 
     if (!Array.isArray(rawModules)) return [];
 
-    return rawModules.map((mod) => ({
+    return rawModules.map((mod, modIdx) => ({
       id: String(mod.id || ""),
+      index: modIdx + 1,
       title: normalizeText(mod.title || ""),
       activities: (mod.steps || [])
         .flatMap((step) => step.activities || [])
-        .map((a) => ({
+        .map((a, actIdx) => ({
           id: String(a.id || ""),
+          index: actIdx + 1,
           type: a.type || "",
           title: normalizeText(a.title || ""),
           href: a.href || "",
@@ -130,10 +132,10 @@
     for (const mod of modules) {
       for (const act of mod.activities || []) {
         if (act.href && currentPath && act.href === currentPath) {
-          return mod;
+          return { module: mod, moduleIndex: mod.index, lessonIndex: act.index };
         }
         if (currentId && act.id && String(act.id) === currentId) {
-          return mod;
+          return { module: mod, moduleIndex: mod.index, lessonIndex: act.index };
         }
       }
     }
@@ -142,7 +144,7 @@
       for (const mod of modules) {
         for (const act of mod.activities || []) {
           if (act.title && act.title.toLowerCase() === normalizedTitle) {
-            return mod;
+            return { module: mod, moduleIndex: mod.index, lessonIndex: act.index };
           }
         }
       }
@@ -201,10 +203,12 @@
     }
 
     const modules = extractCourseModules();
-    const currentMod = findCurrentModule(modules, title);
-    const module = currentMod ? currentMod.title : "";
+    const match = findCurrentModule(modules, title);
+    const module = match ? match.module.title : "";
+    const moduleIndex = match ? match.moduleIndex : null;
+    const lessonIndex = match ? match.lessonIndex : null;
 
-    return { learningPath, course, module, title };
+    return { learningPath, course, module, moduleIndex, lessonIndex, title };
   }
 
   function countTimestampDescendants(container) {
@@ -478,7 +482,8 @@
     getCurrentModuleInfo() {
       const meta = extractMetadata();
       const modules = extractCourseModules();
-      const currentMod = findCurrentModule(modules, meta.title);
+      const match = findCurrentModule(modules, meta.title);
+      const currentMod = match ? match.module : null;
       if (!currentMod) {
         return { moduleTitle: meta.module || "", activities: [] };
       }
@@ -524,6 +529,8 @@
         learningPath: meta.learningPath,
         course: meta.course,
         module: meta.module,
+        moduleIndex: meta.moduleIndex,
+        lessonIndex: meta.lessonIndex,
         title: meta.title,
         url: location.href,
         quiz
@@ -544,6 +551,8 @@
         learningPath: meta.learningPath,
         course: meta.course,
         module: meta.module,
+        moduleIndex: meta.moduleIndex,
+        lessonIndex: meta.lessonIndex,
         title: meta.title,
         url: location.href,
         videoUrl: extractVideoUrl(),

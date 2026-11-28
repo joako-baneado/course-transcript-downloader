@@ -74,6 +74,8 @@
         learningPath: meta.learningPath || "",
         course: meta.course || "",
         module: meta.module || "",
+        moduleIndex: meta.moduleIndex || null,
+        lessonIndex: meta.lessonIndex || null,
         title: meta.title || document.title,
         url: location.href,
         bodyMarkdown: latestBundlePayload.markdownBody,

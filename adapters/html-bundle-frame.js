@@ -422,7 +422,10 @@
   /**
    * Convert DOM tree (including open shadowRoots, widgets, and embedded videos) to Markdown.
    */
-  async function extractDomToMarkdown(rootEl, { includeTimestamps = true } = {}) {
+  async function extractDomToMarkdown(
+    rootEl,
+    { includeTimestamps = true, allowInteractiveClick = false } = {}
+  ) {
     if (!rootEl) {
       return { markdownBody: "", wordCount: 0, videoCount: 0, subtitleCount: 0 };
     }
@@ -535,7 +538,9 @@
         return true;
       }
 
-      // Dynamic React tabs: click through each tab if clickable
+      // Dynamic React tabs: click through each tab only when interactive clicking is explicitly allowed
+      if (!allowInteractiveClick) return false;
+
       const originalActive = tabs.find((t) => getAttr(t, "aria-selected") === "true") || tabs[0];
       let extractedAny = false;
       for (let i = 0; i < tabs.length; i++) {
@@ -609,7 +614,16 @@
         return count > 0;
       }
 
-      // Dynamic single-slide carousel: step via dots or Next button
+      if (!allowInteractiveClick) {
+        // Read-only fallback: extract whatever slide content is currently visible without clicking arrows/dots
+        if (slides.length === 1) {
+          const body = await extractSubtreeBlocks(slides[0], insideTranscript, true);
+          if (emitSlide(body, 0)) return true;
+        }
+        return false;
+      }
+
+      // Dynamic single-slide carousel: step via dots or Next button (only during explicit extraction)
       const dots = findAllNodes(container, (c) => {
         if (c.tagName !== "BUTTON" && getAttr(c, "role") !== "tab") return false;
         const cls = getClassString(c);
@@ -693,7 +707,7 @@
         }
 
         const wasCollapsed = getAttr(trigger, "aria-expanded") === "false";
-        if (!panel && wasCollapsed && typeof trigger.click === "function") {
+        if (!panel && allowInteractiveClick && wasCollapsed && typeof trigger.click === "function") {
           trigger.click();
           await wait(100);
           if (controlsId && container.ownerDocument) {
@@ -712,7 +726,12 @@
           }
         }
 
-        if (wasCollapsed && getAttr(trigger, "aria-expanded") === "true" && typeof trigger.click === "function") {
+        if (
+          allowInteractiveClick &&
+          wasCollapsed &&
+          getAttr(trigger, "aria-expanded") === "true" &&
+          typeof trigger.click === "function"
+        ) {
           trigger.click();
         }
       }
@@ -872,14 +891,21 @@
     let debounceTimer = null;
     let currentIncludeTimestamps = true;
     let isExtracting = false;
+    let ignoreMutationsUntil = 0;
+    const interactedUrls = new Set();
 
-    async function extractAndPost(force = false) {
+    async function extractAndPost(force = false, allowClick = false) {
       if (isExtracting) return;
       isExtracting = true;
+      const canClickNow = allowClick && !interactedUrls.has(location.href);
+      if (canClickNow) {
+        interactedUrls.add(location.href);
+      }
       try {
         const rootEl = document.querySelector("main, article, [role='main']") || document.body;
         const result = await extractDomToMarkdown(rootEl, {
-          includeTimestamps: currentIncludeTimestamps
+          includeTimestamps: currentIncludeTimestamps,
+          allowInteractiveClick: canClickNow
         });
         if (!result.markdownBody || result.wordCount < 5) return;
 
@@ -899,15 +925,18 @@
           "*"
         );
       } finally {
+        if (canClickNow) {
+          ignoreMutationsUntil = Date.now() + 2500;
+        }
         isExtracting = false;
       }
     }
 
     function scheduleExtract() {
-      if (isExtracting) return;
+      if (isExtracting || Date.now() < ignoreMutationsUntil) return;
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        extractAndPost(false).catch(() => {});
+        extractAndPost(false, false).catch(() => {});
       }, 1000);
     }
 
@@ -916,7 +945,7 @@
         if (typeof event.data.includeTimestamps === "boolean") {
           currentIncludeTimestamps = event.data.includeTimestamps;
         }
-        extractAndPost(true).catch(() => {});
+        extractAndPost(true, true).catch(() => {});
       }
     });
 
@@ -928,7 +957,7 @@
     }
 
     setTimeout(() => {
-      extractAndPost(false).catch(() => {});
+      extractAndPost(false, false).catch(() => {});
     }, 1000);
   }
 
