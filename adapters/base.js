@@ -196,7 +196,18 @@
       lines.push(`- **Fecha:** ${date}`);
 
       if (bodyMarkdown && String(bodyMarkdown).trim()) {
-        lines.push("", "---", "", String(bodyMarkdown).trim(), "");
+        let body = String(bodyMarkdown).trim();
+        const normalizedTitle = String(title || "").trim().toLowerCase();
+        if (normalizedTitle) {
+          const firstHeadingMatch = body.match(/^#{2,3}\s+([^\r\n]+)(?:\r?\n){1,2}/);
+          if (
+            firstHeadingMatch &&
+            firstHeadingMatch[1].trim().toLowerCase() === normalizedTitle
+          ) {
+            body = body.slice(firstHeadingMatch[0].length).trim();
+          }
+        }
+        lines.push("", "---", "", body, "");
         return lines.join("\n");
       }
 
