@@ -163,7 +163,7 @@
     return false;
   }
 
-  function getDirectOrInlineText(el) {
+  function getDirectOrInlineText(el, { preserveLinks = false } = {}) {
     const parts = [];
     const walk = (node) => {
       if (!node) return;
@@ -173,6 +173,16 @@
       }
       if (node.nodeType !== 1) return;
       if (SKIP_TAGS.has(node.tagName)) return;
+
+      if (preserveLinks && node.tagName === "A") {
+        const rawHref = (getAttr(node, "href") || node.href || "").trim();
+        const linkText = getDirectOrInlineText(node, { preserveLinks: false });
+        if (/^https?:\/\//i.test(rawHref) && linkText) {
+          parts.push(`[${linkText}](${rawHref})`);
+          return;
+        }
+      }
+
       if (node.shadowRoot) {
         for (const c of node.shadowRoot.childNodes) walk(c);
       }
@@ -189,7 +199,7 @@
     const matrix = rows
       .map((tr) =>
         Array.from(tr.querySelectorAll("th, td")).map((cell) =>
-          getDirectOrInlineText(cell).replace(/\|/g, "\\|")
+          getDirectOrInlineText(cell, { preserveLinks: true }).replace(/\|/g, "\\|")
         )
       )
       .filter((r) => r.length > 0 && r.some((c) => c.length > 0));
@@ -390,7 +400,7 @@
       }
       const children = Array.from(node.children || []);
       if (children.length === 0 || !hasBlockChildren(node)) {
-        const txt = getDirectOrInlineText(node);
+        const txt = getDirectOrInlineText(node, { preserveLinks: true });
         if (txt && !isUiOnlyText(txt)) {
           const key = txt.toLowerCase();
           if (!seen.has(key)) {
@@ -450,7 +460,7 @@
         await walk(child, pushSub, insideTranscript, ignoreHidden);
       }
       if (subBlocks.length === 0) {
-        const fallback = getDirectOrInlineText(el);
+        const fallback = getDirectOrInlineText(el, { preserveLinks: true });
         if (fallback && !isUiOnlyText(fallback)) {
           pushSub(fallback);
         }
@@ -770,7 +780,7 @@
       }
 
       if (tag === "P") {
-        const text = getDirectOrInlineText(node);
+        const text = getDirectOrInlineText(node, { preserveLinks: true });
         if (text && !isUiOnlyText(text)) {
           pushBlock(text);
         }
@@ -778,7 +788,7 @@
       }
 
       if (tag === "BLOCKQUOTE") {
-        const text = getDirectOrInlineText(node);
+        const text = getDirectOrInlineText(node, { preserveLinks: true });
         if (text && !isUiOnlyText(text)) {
           pushBlock(`> ${text}`);
         }
@@ -789,7 +799,7 @@
         const items = Array.from(node.children)
           .filter((c) => c.tagName === "LI")
           .map((li, idx) => {
-            const rawText = getDirectOrInlineText(li);
+            const rawText = getDirectOrInlineText(li, { preserveLinks: true });
             if (!rawText || isUiOnlyText(rawText)) return "";
             const text = formatDuplicatedLeadText(rawText);
             return tag === "OL" ? `${idx + 1}. ${text}` : `- ${text}`;
@@ -834,7 +844,7 @@
 
       const children = Array.from(node.children || []);
       if (children.length === 0 || !hasBlockChildren(node)) {
-        const leafText = getDirectOrInlineText(node);
+        const leafText = getDirectOrInlineText(node, { preserveLinks: true });
         if (leafText && !isUiOnlyText(leafText) && leafText.length >= 20) {
           pushBlock(leafText);
           return;
