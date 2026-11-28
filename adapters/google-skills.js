@@ -62,13 +62,13 @@
 
   function extractMetadata() {
     const crumbs = extractBreadcrumbs();
+    let learningPath = "";
     let course = "";
-    let module = "";
     let title = "";
 
     if (crumbs.length >= 3) {
-      course = crumbs[0];
-      module = crumbs[1];
+      learningPath = crumbs[0];
+      course = crumbs[crumbs.length - 2];
       title = crumbs[crumbs.length - 1];
     } else if (crumbs.length === 2) {
       course = crumbs[0];
@@ -109,7 +109,7 @@
       ) || "Untitled Session";
     }
 
-    return { course, module, title };
+    return { learningPath, course, module: "", title };
   }
 
   function countTimestampDescendants(container) {
@@ -289,6 +289,7 @@
 
       return {
         platform: "Google Skills",
+        learningPath: meta.learningPath,
         course: meta.course,
         module: meta.module,
         title: meta.title,

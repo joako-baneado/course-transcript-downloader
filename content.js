@@ -73,6 +73,7 @@
       content: markdown,
       meta: {
         title: extracted.title,
+        learningPath: extracted.learningPath || "",
         course: extracted.course,
         module: extracted.module,
         platform: extracted.platform,
@@ -281,6 +282,7 @@
             hasTranscript: Boolean(extracted && extracted.cues.length > 0),
             cueCount: extracted ? extracted.cues.length : 0,
             title: extracted?.title || document.title,
+            learningPath: extracted?.learningPath || "",
             course: extracted?.course || "",
             module: extracted?.module || "",
             alreadyDownloaded,

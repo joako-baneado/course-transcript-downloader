@@ -123,16 +123,11 @@
      * Build relative download path under Chrome's Downloads directory.
      */
     buildDownloadPath(meta = {}) {
-      const parts = ["Transcripts"];
-      if (meta.course && String(meta.course).trim()) {
-        parts.push(this.sanitizePathSegment(meta.course));
-      }
-      if (meta.module && String(meta.module).trim()) {
-        parts.push(this.sanitizePathSegment(meta.module));
-      }
       const lesson = this.sanitizePathSegment(meta.title || "session");
-      parts.push(`${lesson}.md`);
-      return parts.join("/");
+      if (meta.course && String(meta.course).trim()) {
+        return `${this.sanitizePathSegment(meta.course)}/${lesson}.md`;
+      }
+      return `Transcripts/${lesson}.md`;
     },
 
     /**
@@ -140,6 +135,7 @@
      */
     formatMarkdown({
       title = "Untitled Session",
+      learningPath = "",
       course = "",
       module = "",
       platform = "",
@@ -150,6 +146,7 @@
     } = {}) {
       const lines = [`# ${title || "Untitled Session"}`, ""];
 
+      if (learningPath) lines.push(`- **Ruta:** ${learningPath}`);
       if (course) lines.push(`- **Curso:** ${course}`);
       if (module) lines.push(`- **Módulo:** ${module}`);
       if (platform) lines.push(`- **Plataforma:** ${platform}`);
