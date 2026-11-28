@@ -1,0 +1,202 @@
+(function (root) {
+  "use strict";
+
+  const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "IFRAME"]);
+
+  const CTD = {
+    adapters: [],
+
+    /**
+     * Register a platform transcript adapter.
+     */
+    registerAdapter(adapter) {
+      if (!adapter || typeof adapter.matches !== "function" || typeof adapter.extract !== "function") {
+        throw new Error("Invalid adapter definition");
+      }
+      this.adapters.push(adapter);
+    },
+
+    /**
+     * Return the first adapter matching the given URL.
+     */
+    getActiveAdapter(url = typeof location !== "undefined" ? location.href : "") {
+      for (const adapter of this.adapters) {
+        try {
+          if (adapter.matches(url)) {
+            return adapter;
+          }
+        } catch (_) {
+          // Ignore malformed URL checks
+        }
+      }
+      return null;
+    },
+
+    /**
+     * Query all elements matching selector across light DOM and open shadowRoots.
+     */
+    queryAllDeep(selector, rootNode = document) {
+      const results = [];
+      const visited = new Set();
+
+      const walk = (node) => {
+        if (!node || visited.has(node)) return;
+        visited.add(node);
+
+        if (typeof node.querySelectorAll === "function") {
+          try {
+            const matched = node.querySelectorAll(selector);
+            for (const el of matched) {
+              results.push(el);
+            }
+          } catch (_) {
+            // Invalid selector guard
+          }
+        }
+
+        const children = node.children || (node.childNodes ? Array.from(node.childNodes) : []);
+        for (const child of children) {
+          if (child.nodeType !== 1) continue;
+          if (child.shadowRoot) {
+            walk(child.shadowRoot);
+          }
+          walk(child);
+        }
+      };
+
+      walk(rootNode);
+      return Array.from(new Set(results));
+    },
+
+    /**
+     * Collect all elements across light DOM and open shadowRoots, skipping non-content tags.
+     */
+    getAllElementsDeep(rootNode = document) {
+      const results = [];
+      const visited = new Set();
+
+      const walk = (node) => {
+        if (!node || visited.has(node)) return;
+        visited.add(node);
+
+        const children = node.children || (node.childNodes ? Array.from(node.childNodes) : []);
+        for (const child of children) {
+          if (child.nodeType !== 1) continue;
+          if (SKIP_TAGS.has(child.tagName)) continue;
+
+          results.push(child);
+          if (child.shadowRoot) {
+            walk(child.shadowRoot);
+          }
+          walk(child);
+        }
+      };
+
+      if (rootNode && rootNode.nodeType === 1 && !SKIP_TAGS.has(rootNode.tagName)) {
+        results.push(rootNode);
+        if (rootNode.shadowRoot) {
+          walk(rootNode.shadowRoot);
+        }
+      }
+      walk(rootNode);
+      return results;
+    },
+
+    /**
+     * Sanitize a string for safe cross-platform file and folder names.
+     */
+    sanitizePathSegment(str, maxLen = 80) {
+      if (typeof str !== "string") return "untitled";
+      const cleaned = str
+        .replace(/[\u0000-\u001F\u007F]/g, "")
+        .replace(/[<>:"/\\|?*]/g, "-")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^[.\s]+|[.\s]+$/g, "");
+
+      if (!cleaned) return "untitled";
+      if (cleaned.length <= maxLen) return cleaned;
+      return cleaned.slice(0, maxLen).replace(/[.\s]+$/g, "") || "untitled";
+    },
+
+    /**
+     * Build relative download path under Chrome's Downloads directory.
+     */
+    buildDownloadPath(meta = {}) {
+      const parts = ["Transcripts"];
+      if (meta.course && String(meta.course).trim()) {
+        parts.push(this.sanitizePathSegment(meta.course));
+      }
+      if (meta.module && String(meta.module).trim()) {
+        parts.push(this.sanitizePathSegment(meta.module));
+      }
+      const lesson = this.sanitizePathSegment(meta.title || "session");
+      parts.push(`${lesson}.md`);
+      return parts.join("/");
+    },
+
+    /**
+     * Format extracted transcript data into Markdown.
+     */
+    formatMarkdown({
+      title = "Untitled Session",
+      course = "",
+      module = "",
+      platform = "",
+      url = "",
+      cues = [],
+      includeTimestamps = true,
+      date = new Date().toISOString().slice(0, 10)
+    } = {}) {
+      const lines = [`# ${title || "Untitled Session"}`, ""];
+
+      if (course) lines.push(`- **Curso:** ${course}`);
+      if (module) lines.push(`- **Módulo:** ${module}`);
+      if (platform) lines.push(`- **Plataforma:** ${platform}`);
+      if (url) lines.push(`- **URL:** ${url}`);
+      lines.push(`- **Fecha:** ${date}`);
+      lines.push("", "---", "", "## Transcript", "");
+
+      if (!Array.isArray(cues) || cues.length === 0) {
+        lines.push("_Sin contenido de transcript._");
+      } else if (includeTimestamps) {
+        for (const cue of cues) {
+          const time = (cue.time || "").trim();
+          const text = (cue.text || "").replace(/\s+/g, " ").trim();
+          if (!text) continue;
+          if (time) {
+            lines.push(`- **${time}** — ${text}`);
+          } else {
+            lines.push(`- ${text}`);
+          }
+        }
+      } else {
+        const paragraphs = [];
+        let buffer = [];
+        for (const cue of cues) {
+          const text = (cue.text || "").replace(/\s+/g, " ").trim();
+          if (!text) continue;
+          buffer.push(text);
+          if (buffer.length >= 4 || /[.!?]$/.test(text) && buffer.length >= 2) {
+            paragraphs.push(buffer.join(" "));
+            buffer = [];
+          }
+        }
+        if (buffer.length > 0) {
+          paragraphs.push(buffer.join(" "));
+        }
+        lines.push(paragraphs.join("\n\n"));
+      }
+
+      lines.push("");
+      return lines.join("\n");
+    }
+  };
+
+  if (typeof window !== "undefined") {
+    window.CTD = CTD;
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = CTD;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this);

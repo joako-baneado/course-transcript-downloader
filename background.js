@@ -1,0 +1,193 @@
+"use strict";
+
+const DEFAULT_SETTINGS = {
+  autoDownload: true,
+  includeTimestamps: true
+};
+
+const DEFAULT_BATCH_STATE = {
+  active: false,
+  tabId: null,
+  count: 0,
+  visitedKeys: [],
+  lastError: null
+};
+
+async function getStorageData() {
+  const data = await chrome.storage.local.get([
+    "autoDownload",
+    "includeTimestamps",
+    "downloadedHistory",
+    "batchState"
+  ]);
+
+  return {
+    settings: {
+      autoDownload:
+        typeof data.autoDownload === "boolean" ? data.autoDownload : DEFAULT_SETTINGS.autoDownload,
+      includeTimestamps:
+        typeof data.includeTimestamps === "boolean"
+          ? data.includeTimestamps
+          : DEFAULT_SETTINGS.includeTimestamps
+    },
+    downloadedHistory: data.downloadedHistory || {},
+    batchState: data.batchState || { ...DEFAULT_BATCH_STATE }
+  };
+}
+
+function flashBadge(tabId, text = "OK", color = "#16a34a") {
+  if (typeof tabId !== "number") return;
+  try {
+    chrome.action.setBadgeBackgroundColor({ color, tabId });
+    chrome.action.setBadgeText({ text, tabId });
+    setTimeout(() => {
+      chrome.action.setBadgeText({ text: "", tabId });
+    }, 3000);
+  } catch (_) {
+    // Tab may have closed
+  }
+}
+
+async function handleDownloadTranscript(msg, sender) {
+  const { key, filename, content, meta, isAuto } = msg;
+  const { settings, downloadedHistory } = await getStorageData();
+
+  if (isAuto && !settings.autoDownload) {
+    return { ok: true, skipped: true, reason: "auto_disabled" };
+  }
+
+  if (isAuto && key && downloadedHistory[key]) {
+    return { ok: true, skipped: true, reason: "already_downloaded" };
+  }
+
+  const dataUrl = `data:text/markdown;charset=utf-8,${encodeURIComponent(content)}`;
+
+  const downloadId = await chrome.downloads.download({
+    url: dataUrl,
+    filename,
+    saveAs: false,
+    conflictAction: isAuto ? "uniquify" : "overwrite"
+  });
+
+  if (key) {
+    downloadedHistory[key] = {
+      title: meta?.title || "Untitled",
+      course: meta?.course || "",
+      module: meta?.module || "",
+      platform: meta?.platform || "",
+      filename,
+      url: meta?.url || "",
+      downloadedAt: Date.now()
+    };
+    await chrome.storage.local.set({ downloadedHistory });
+  }
+
+  if (sender && sender.tab && typeof sender.tab.id === "number") {
+    flashBadge(sender.tab.id, "OK");
+  }
+
+  return { ok: true, skipped: false, downloadId, filename };
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
+  const existing = await chrome.storage.local.get(["autoDownload", "includeTimestamps"]);
+  const patch = {};
+  if (typeof existing.autoDownload !== "boolean") patch.autoDownload = DEFAULT_SETTINGS.autoDownload;
+  if (typeof existing.includeTimestamps !== "boolean") {
+    patch.includeTimestamps = DEFAULT_SETTINGS.includeTimestamps;
+  }
+  if (Object.keys(patch).length > 0) {
+    await chrome.storage.local.set(patch);
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  (async () => {
+    switch (msg?.type) {
+      case "DOWNLOAD_TRANSCRIPT": {
+        const result = await handleDownloadTranscript(msg, sender);
+        sendResponse(result);
+        break;
+      }
+
+      case "GET_STATE": {
+        const { settings, downloadedHistory, batchState } = await getStorageData();
+        const historyList = Object.entries(downloadedHistory)
+          .map(([key, item]) => ({ key, ...item }))
+          .sort((a, b) => (b.downloadedAt || 0) - (a.downloadedAt || 0));
+        sendResponse({ ok: true, settings, historyList, downloadedHistory, batchState });
+        break;
+      }
+
+      case "UPDATE_SETTINGS": {
+        const patch = {};
+        if (typeof msg.autoDownload === "boolean") patch.autoDownload = msg.autoDownload;
+        if (typeof msg.includeTimestamps === "boolean") {
+          patch.includeTimestamps = msg.includeTimestamps;
+        }
+        await chrome.storage.local.set(patch);
+        const state = await getStorageData();
+        sendResponse({ ok: true, settings: state.settings });
+        break;
+      }
+
+      case "CLEAR_HISTORY": {
+        await chrome.storage.local.set({ downloadedHistory: {} });
+        sendResponse({ ok: true });
+        break;
+      }
+
+      case "START_BATCH": {
+        const batchState = {
+          active: true,
+          tabId: msg.tabId,
+          count: 0,
+          visitedKeys: [],
+          lastError: null
+        };
+        await chrome.storage.local.set({ batchState });
+        if (typeof msg.tabId === "number") {
+          chrome.tabs.sendMessage(msg.tabId, { type: "BATCH_TICK" }).catch(() => {});
+        }
+        sendResponse({ ok: true, batchState });
+        break;
+      }
+
+      case "STOP_BATCH": {
+        const { batchState } = await getStorageData();
+        const nextState = {
+          ...batchState,
+          active: false,
+          lastError: msg.reason || null
+        };
+        await chrome.storage.local.set({ batchState: nextState });
+        if (typeof nextState.tabId === "number") {
+          chrome.tabs.sendMessage(nextState.tabId, { type: "BATCH_STOPPED" }).catch(() => {});
+        }
+        sendResponse({ ok: true, batchState: nextState });
+        break;
+      }
+
+      case "BATCH_PROGRESS": {
+        const { batchState } = await getStorageData();
+        const nextState = {
+          ...batchState,
+          ...(typeof msg.active === "boolean" ? { active: msg.active } : {}),
+          ...(typeof msg.count === "number" ? { count: msg.count } : {}),
+          ...(Array.isArray(msg.visitedKeys) ? { visitedKeys: msg.visitedKeys } : {}),
+          ...(msg.lastError !== undefined ? { lastError: msg.lastError } : {})
+        };
+        await chrome.storage.local.set({ batchState: nextState });
+        sendResponse({ ok: true, batchState: nextState });
+        break;
+      }
+
+      default:
+        sendResponse({ ok: false, error: "Unknown message type" });
+    }
+  })().catch((err) => {
+    sendResponse({ ok: false, error: err?.message || String(err) });
+  });
+
+  return true;
+});

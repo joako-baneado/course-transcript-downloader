@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Course Transcript Downloader</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>Transcript Downloader</h1>
+        <p class="subtitle">Exportación automática a Markdown</p>
+      </div>
+      <span id="platform-pill" class="pill pill-muted">Comprobando...</span>
+    </header>
+
+    <section class="card settings-card">
+      <label class="toggle-row" for="toggle-auto">
+        <div>
+          <div class="toggle-title">Descarga automática</div>
+          <div class="toggle-desc">Guarda el .md al abrir cada sesión</div>
+        </div>
+        <input id="toggle-auto" type="checkbox" class="switch" />
+      </label>
+
+      <div class="divider"></div>
+
+      <label class="toggle-row" for="toggle-timestamps">
+        <div>
+          <div class="toggle-title">Incluir timestamps</div>
+          <div class="toggle-desc">Añade marcas de tiempo (00:00)</div>
+        </div>
+        <input id="toggle-timestamps" type="checkbox" class="switch" />
+      </label>
+    </section>
+
+    <section class="card session-card">
+      <div class="session-meta">
+        <div id="session-course" class="meta-course">Sesión actual</div>
+        <div id="session-title" class="meta-title">Analizando página...</div>
+        <div id="session-cues" class="meta-cues">—</div>
+      </div>
+
+      <div class="actions">
+        <button id="btn-download-now" class="btn btn-primary" disabled>
+          Descargar sesión actual (.md)
+        </button>
+        <button id="btn-batch" class="btn btn-secondary" disabled>
+          Descargar curso en lote
+        </button>
+      </div>
+      <div id="status-msg" class="status-msg" hidden></div>
+    </section>
+
+    <section class="card history-card">
+      <div class="history-header">
+        <h2>Descargas recientes</h2>
+        <button id="btn-clear-history" class="btn-link">Limpiar historial</button>
+      </div>
+      <ul id="history-list" class="history-list">
+        <li class="history-empty">Aún no hay descargas registradas.</li>
+      </ul>
+    </section>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

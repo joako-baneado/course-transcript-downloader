@@ -1,0 +1,319 @@
+(function () {
+  "use strict";
+
+  const CTD = typeof window !== "undefined" ? window.CTD : null;
+  if (!CTD) return;
+
+  const TIMESTAMP_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+  const TRANSCRIPT_HEADING_RE = /^(transcript|transcripci[oó]n)$/i;
+  const NEXT_LABEL_RE = /^(next|siguiente)$/i;
+
+  function normalizeText(text) {
+    return (text || "").replace(/\s+/g, " ").trim();
+  }
+
+  function isVisible(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.offsetParent === null && getComputedStyle(el).position !== "fixed") {
+      // Elements inside shadow DOM may still have getClientRects
+      return el.getClientRects().length > 0;
+    }
+    return true;
+  }
+
+  /**
+   * Find ancestor node through light DOM and shadowRoot boundaries.
+   */
+  function getParentOrHost(node) {
+    if (!node) return null;
+    if (node.parentElement) return node.parentElement;
+    const root = node.getRootNode && node.getRootNode();
+    if (root && root.host) return root.host;
+    return null;
+  }
+
+  function extractBreadcrumbs() {
+    const selectors = [
+      'nav[aria-label*="breadcrumb" i] a',
+      'nav[aria-label*="breadcrumb" i] span',
+      '[class*="breadcrumb" i] a',
+      '[class*="breadcrumb" i] li',
+      'ql-breadcrumbs a',
+      'ql-breadcrumbs span'
+    ];
+
+    const rawElements = CTD.queryAllDeep(selectors.join(", "));
+    const items = [];
+    const seen = new Set();
+
+    for (const el of rawElements) {
+      // Prefer leaf-ish elements to avoid concatenated parent breadcrumb text
+      if (el.querySelector && el.querySelector("a, li")) continue;
+      const text = normalizeText(el.textContent);
+      if (!text) continue;
+      if (/^(home|inicio|>|\/|›|chevron_right|arrow_forward)$/i.test(text)) continue;
+      if (seen.has(text)) continue;
+      seen.add(text);
+      items.push(text);
+    }
+
+    return items;
+  }
+
+  function extractMetadata() {
+    const crumbs = extractBreadcrumbs();
+    let course = "";
+    let module = "";
+    let title = "";
+
+    if (crumbs.length >= 3) {
+      course = crumbs[0];
+      module = crumbs[1];
+      title = crumbs[crumbs.length - 1];
+    } else if (crumbs.length === 2) {
+      course = crumbs[0];
+      title = crumbs[1];
+    } else if (crumbs.length === 1) {
+      title = crumbs[0];
+    }
+
+    // Fallback for title via Contents dropdown trigger
+    if (!title) {
+      const contentsCandidates = CTD.queryAllDeep(
+        '[aria-label*="Contents" i], button[aria-haspopup], ql-select, [role="combobox"]'
+      );
+      for (const el of contentsCandidates) {
+        const text = normalizeText(el.textContent);
+        if (text && !/^contents$/i.test(text) && text.length < 140) {
+          title = text;
+          break;
+        }
+      }
+    }
+
+    if (!title) {
+      const h1s = CTD.queryAllDeep("h1");
+      for (const h1 of h1s) {
+        const t = normalizeText(h1.textContent);
+        if (t && !TRANSCRIPT_HEADING_RE.test(t)) {
+          title = t;
+          break;
+        }
+      }
+    }
+
+    if (!title) {
+      title = normalizeText(
+        document.title
+          .replace(/\s*\|\s*(Google Skills|Google Cloud Skills Boost|Qwiklabs).*$/i, "")
+      ) || "Untitled Session";
+    }
+
+    return { course, module, title };
+  }
+
+  function countTimestampDescendants(container) {
+    const descendants = CTD.getAllElementsDeep(container);
+    let count = 0;
+    for (const el of descendants) {
+      if (el.children && el.children.length > 0) continue;
+      const text = normalizeText(el.textContent);
+      if (TIMESTAMP_RE.test(text)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function findTranscriptContainer() {
+    const allElements = CTD.getAllElementsDeep(document.body || document);
+
+    // Strategy 1: Heading or label literally reading "Transcript" / "Transcripción"
+    for (const el of allElements) {
+      if (el.children && el.children.length > 0) continue;
+      const text = normalizeText(el.textContent);
+      if (!TRANSCRIPT_HEADING_RE.test(text)) continue;
+
+      let ancestor = getParentOrHost(el);
+      for (let depth = 0; depth < 6 && ancestor; depth++) {
+        if (countTimestampDescendants(ancestor) >= 2) {
+          return ancestor;
+        }
+        ancestor = getParentOrHost(ancestor);
+      }
+    }
+
+    // Strategy 2: Explicit transcript container attributes/elements
+    const namedContainers = CTD.queryAllDeep(
+      '[class*="transcript" i], [id*="transcript" i], [aria-label*="transcript" i], ql-transcript'
+    );
+    for (const container of namedContainers) {
+      if (countTimestampDescendants(container) >= 2) {
+        return container;
+      }
+    }
+
+    // Strategy 3: Broad fallback grouping leaf timestamp elements
+    const tsLeaves = [];
+    for (const el of allElements) {
+      if (el.children && el.children.length > 0) continue;
+      const text = normalizeText(el.textContent);
+      if (TIMESTAMP_RE.test(text)) {
+        tsLeaves.push(el);
+      }
+    }
+
+    if (tsLeaves.length >= 3) {
+      // Find lowest common ancestor of first and last timestamp leaf
+      const ancestors = new Set();
+      let cur = tsLeaves[0];
+      while (cur) {
+        ancestors.add(cur);
+        cur = getParentOrHost(cur);
+      }
+      cur = tsLeaves[tsLeaves.length - 1];
+      while (cur) {
+        if (ancestors.has(cur) && cur !== document.body && cur !== document.documentElement) {
+          return cur;
+        }
+        cur = getParentOrHost(cur);
+      }
+    }
+
+    return null;
+  }
+
+  function getTextExcluding(rootEl, excludedEl) {
+    const parts = [];
+    const walk = (node) => {
+      if (!node || node === excludedEl) return;
+      if (node.nodeType === 3) {
+        parts.push(node.nodeValue || "");
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.shadowRoot) {
+        for (const child of node.shadowRoot.childNodes) {
+          walk(child);
+        }
+      }
+      for (const child of node.childNodes) {
+        walk(child);
+      }
+    };
+    walk(rootEl);
+    return normalizeText(parts.join(" "));
+  }
+
+  function extractCuesFromContainer(container) {
+    if (!container) return [];
+    const descendants = CTD.getAllElementsDeep(container);
+    const tsElements = descendants.filter((el) => {
+      if (el.children && el.children.length > 0) return false;
+      return TIMESTAMP_RE.test(normalizeText(el.textContent));
+    });
+
+    const tsSet = new Set(tsElements);
+    const cues = [];
+    let lastKey = "";
+
+    for (const tsEl of tsElements) {
+      const time = normalizeText(tsEl.textContent);
+
+      // Walk up 1-3 levels to find the cue row containing tsEl + text, without another timestamp
+      let row = getParentOrHost(tsEl);
+      let chosenRow = null;
+
+      for (let step = 0; step < 3 && row && row !== container; step++) {
+        const rowDescendants = CTD.getAllElementsDeep(row);
+        const tsInsideRow = rowDescendants.filter((d) => tsSet.has(d)).length;
+        if (tsInsideRow > 1) break;
+
+        const candidateText = getTextExcluding(row, tsEl);
+        if (candidateText.length > 0) {
+          chosenRow = row;
+          break;
+        }
+        row = getParentOrHost(row);
+      }
+
+      if (!chosenRow) continue;
+
+      const text = getTextExcluding(chosenRow, tsEl);
+      if (!text) continue;
+
+      const dedupeKey = `${time}|${text}`;
+      if (dedupeKey === lastKey) continue;
+      lastKey = dedupeKey;
+
+      cues.push({ time, text });
+    }
+
+    return cues;
+  }
+
+  function isElementDisabled(el) {
+    if (!el) return true;
+    if (el.disabled === true) return true;
+    if (el.getAttribute && el.getAttribute("aria-disabled") === "true") return true;
+    if (el.hasAttribute && el.hasAttribute("disabled")) return true;
+    return false;
+  }
+
+  CTD.registerAdapter({
+    id: "google-skills",
+    name: "Google Skills",
+
+    matches(url) {
+      try {
+        const host = new URL(url).hostname.toLowerCase();
+        return (
+          host === "skills.google" ||
+          host.endsWith(".skills.google") ||
+          host === "cloudskillsboost.google" ||
+          host.endsWith(".cloudskillsboost.google")
+        );
+      } catch (_) {
+        return false;
+      }
+    },
+
+    extract() {
+      const meta = extractMetadata();
+      const container = findTranscriptContainer();
+      const cues = extractCuesFromContainer(container);
+
+      if (!cues || cues.length === 0) {
+        return null;
+      }
+
+      return {
+        platform: "Google Skills",
+        course: meta.course,
+        module: meta.module,
+        title: meta.title,
+        url: location.href,
+        cues
+      };
+    },
+
+    getNextControl() {
+      const candidates = CTD.queryAllDeep('button, a, [role="button"], ql-button');
+      for (const el of candidates) {
+        if (!isVisible(el) || isElementDisabled(el)) continue;
+
+        const text = normalizeText(el.textContent).replace(/[→➔➜►▶]/g, "").trim();
+        const aria = normalizeText(el.getAttribute ? el.getAttribute("aria-label") : "");
+
+        if (NEXT_LABEL_RE.test(text) || /^next\b/i.test(aria) || /\bsiguiente\b/i.test(aria)) {
+          return el;
+        }
+      }
+      return null;
+    },
+
+    getContentsItems() {
+      return [];
+    }
+  });
+})();
