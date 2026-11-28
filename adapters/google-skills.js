@@ -482,6 +482,53 @@
     };
   }
 
+  function extractDocumentExtension(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const disp = u.searchParams.get("response-content-disposition") || "";
+      const dispMatch = disp.match(/filename[^=]*=\s*"?[^";]+\.(pdf|docx?|pptx?|xlsx?|txt|csv)"?/i);
+      if (dispMatch) return dispMatch[1].toLowerCase();
+
+      const ctype = (u.searchParams.get("response-content-type") || "").toLowerCase();
+      if (ctype.includes("pdf")) return "pdf";
+      if (ctype.includes("wordprocessingml") || ctype.includes("msword")) return "docx";
+      if (ctype.includes("presentationml") || ctype.includes("powerpoint")) return "pptx";
+      if (ctype.includes("spreadsheetml") || ctype.includes("excel")) return "xlsx";
+
+      const pathMatch = u.pathname.match(/\.(pdf|docx?|pptx?|xlsx?|txt|csv)$/i);
+      if (pathMatch) return pathMatch[1].toLowerCase();
+    } catch (_) {
+      // Ignore malformed URLs
+    }
+    return "pdf";
+  }
+
+  function extractDocumentUrl() {
+    const quick = document.querySelector(
+      '.download-document ql-button[href], .download-document a[href], iframe.document-iframe[src]'
+    );
+    const candidates = quick
+      ? [quick]
+      : /\/documents\//i.test(location.pathname)
+        ? CTD.queryAllDeep(
+            '.download-document ql-button[href], .download-document a[href], iframe.document-iframe[src]'
+          )
+        : [];
+
+    for (const el of candidates) {
+      const raw =
+        (el.getAttribute && (el.getAttribute("href") || el.getAttribute("src"))) ||
+        el.href ||
+        el.src ||
+        "";
+      const trimmed = String(raw || "").trim();
+      if (/^https?:\/\//i.test(trimmed)) {
+        return trimmed;
+      }
+    }
+    return "";
+  }
+
   function isElementDisabled(el) {
     if (!el) return true;
     if (el.disabled === true) return true;
@@ -570,8 +617,27 @@
       };
     },
 
+    extractDocument() {
+      const documentUrl = extractDocumentUrl();
+      if (!documentUrl) return null;
+      const meta = extractMetadata();
+      return {
+        contentType: "document",
+        platform: "Google Skills",
+        learningPath: meta.learningPath,
+        course: meta.course,
+        module: meta.module,
+        moduleIndex: meta.moduleIndex,
+        lessonIndex: meta.lessonIndex,
+        title: meta.title,
+        url: location.href,
+        documentUrl,
+        fileExt: extractDocumentExtension(documentUrl)
+      };
+    },
+
     extract() {
-      if (/\/(html_bundles|quizzes)\//i.test(location.pathname)) {
+      if (/\/(html_bundles|quizzes|documents)\//i.test(location.pathname)) {
         return null;
       }
       const container = findTranscriptContainer();

@@ -133,17 +133,22 @@
     /**
      * Build relative download path under Chrome's Downloads directory.
      */
-    buildDownloadPath(meta = {}) {
+    buildDownloadPath(meta = {}, ext = "md") {
+      const cleanExt =
+        String(ext || "md")
+          .replace(/^\.+/, "")
+          .replace(/[^a-z0-9]/gi, "")
+          .toLowerCase() || "md";
       const lesson = this.formatNumberedSegment(meta.title || "session", meta.lessonIndex);
       if (meta.course && String(meta.course).trim()) {
         const courseSeg = this.sanitizePathSegment(meta.course);
         if (meta.module && String(meta.module).trim()) {
           const moduleSeg = this.formatNumberedSegment(meta.module, meta.moduleIndex);
-          return `${courseSeg}/${moduleSeg}/${lesson}.md`;
+          return `${courseSeg}/${moduleSeg}/${lesson}.${cleanExt}`;
         }
-        return `${courseSeg}/${lesson}.md`;
+        return `${courseSeg}/${lesson}.${cleanExt}`;
       }
-      return `Transcripts/${lesson}.md`;
+      return `Transcripts/${lesson}.${cleanExt}`;
     },
 
     /**

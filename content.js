@@ -62,6 +62,13 @@
       }
     }
 
+    if (typeof activeAdapter.extractDocument === "function") {
+      const docExtracted = activeAdapter.extractDocument();
+      if (docExtracted && docExtracted.documentUrl) {
+        return docExtracted;
+      }
+    }
+
     if (
       latestBundlePayload &&
       latestBundlePayload.markdownBody &&
@@ -164,29 +171,57 @@
       }
     }
 
+    const key = buildLessonKey(extracted);
+    const meta = {
+      title: extracted.title,
+      learningPath: extracted.learningPath || "",
+      course: extracted.course,
+      module: extracted.module,
+      platform: extracted.platform,
+      url: extracted.url,
+      videoUrl: extracted.videoUrl || ""
+    };
+
+    if (extracted.contentType === "document") {
+      const filename = CTD.buildDownloadPath(extracted, extracted.fileExt || "pdf");
+      return sendRuntimeMessage({
+        type: "DOWNLOAD_TRANSCRIPT",
+        key,
+        filename,
+        fileUrl: extracted.documentUrl,
+        isDocument: true,
+        meta,
+        isAuto
+      });
+    }
+
     const markdown = CTD.formatMarkdown({
       ...extracted,
       includeTimestamps
     });
     const filename = CTD.buildDownloadPath(extracted);
-    const key = buildLessonKey(extracted);
 
     return sendRuntimeMessage({
       type: "DOWNLOAD_TRANSCRIPT",
       key,
       filename,
       content: markdown,
-      meta: {
-        title: extracted.title,
-        learningPath: extracted.learningPath || "",
-        course: extracted.course,
-        module: extracted.module,
-        platform: extracted.platform,
-        url: extracted.url,
-        videoUrl: extracted.videoUrl || ""
-      },
+      meta,
       isAuto
     });
+  }
+
+  function formatDownloadToast(extracted) {
+    if (extracted.contentType === "document") {
+      return `✓ Documento guardado (.${extracted.fileExt || "pdf"}): ${extracted.title}`;
+    }
+    const label =
+      extracted.contentType === "html_bundle"
+        ? "Lectura guardada"
+        : extracted.contentType === "quiz"
+          ? "Quiz guardado"
+          : "Transcript descargado";
+    return `✓ ${label} (.md): ${extracted.title}`;
   }
 
   async function onTranscriptStabilized() {
@@ -205,13 +240,7 @@
     if (state?.settings?.autoDownload) {
       const res = await performDownload(extracted, { isAuto: true });
       if (res?.ok && !res.skipped) {
-        const label =
-          extracted.contentType === "html_bundle"
-            ? "Lectura guardada"
-            : extracted.contentType === "quiz"
-              ? "Quiz guardado"
-              : "Transcript descargado";
-        showToast(`✓ ${label} (.md): ${extracted.title}`);
+        showToast(formatDownloadToast(extracted));
       }
     }
 
@@ -227,7 +256,9 @@
         ? `${buildLessonKey(extracted)}|bundle|${extracted.wordCount}|${extracted.videoCount}`
         : extracted.contentType === "quiz"
           ? `${buildLessonKey(extracted)}|quiz|${extracted.quiz.items.length}`
-          : `${buildLessonKey(extracted)}|video|${extracted.cues.length}|${extracted.cues[0]?.text || ""}`
+          : extracted.contentType === "document"
+            ? `${buildLessonKey(extracted)}|doc|${extracted.documentUrl}`
+            : `${buildLessonKey(extracted)}|video|${extracted.cues.length}|${extracted.cues[0]?.text || ""}`
       : "";
 
     if (sig && sig !== lastCueSignature) {
@@ -276,7 +307,9 @@
             ? extracted.wordCount
             : extracted.contentType === "quiz"
               ? extracted.quiz.items.length
-              : extracted.cues.length;
+              : extracted.contentType === "document"
+                ? extracted.documentUrl
+                : extracted.cues.length;
         const sig = `${extracted.title}|${extracted.contentType}|${sizeSig}`;
         if (sig === prevSig) {
           stableChecks += 1;
@@ -482,6 +515,7 @@
             contentType: extracted?.contentType || null,
             cueCount: extracted?.cues ? extracted.cues.length : 0,
             quizCount: extracted?.quiz?.items ? extracted.quiz.items.length : 0,
+            fileExt: extracted?.fileExt || "",
             wordCount: extracted?.wordCount || 0,
             videoCount: extracted?.videoCount || 0,
             subtitleCount: extracted?.subtitleCount || 0,
@@ -512,13 +546,7 @@
           }
           const res = await performDownload(extracted, { isAuto: false });
           if (res?.ok) {
-            const label =
-              extracted.contentType === "html_bundle"
-                ? "Lectura guardada"
-                : extracted.contentType === "quiz"
-                  ? "Quiz guardado"
-                  : "Transcript descargado";
-            showToast(`✓ ${label} (.md): ${extracted.title}`);
+            showToast(formatDownloadToast(extracted));
           }
           sendResponse(res);
           break;

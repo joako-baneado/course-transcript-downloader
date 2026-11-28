@@ -4,6 +4,7 @@ const els = {
   platformPill: document.getElementById("platform-pill"),
   toggleAuto: document.getElementById("toggle-auto"),
   toggleTimestamps: document.getElementById("toggle-timestamps"),
+  toggleDocuments: document.getElementById("toggle-documents"),
   sessionCourse: document.getElementById("session-course"),
   sessionTitle: document.getElementById("session-title"),
   sessionCues: document.getElementById("session-cues"),
@@ -114,6 +115,7 @@ async function refreshState() {
   if (state?.ok) {
     els.toggleAuto.checked = state.settings.autoDownload;
     els.toggleTimestamps.checked = state.settings.includeTimestamps;
+    els.toggleDocuments.checked = state.settings.downloadDocuments;
     renderHistory(state.historyList);
     renderBatchButton(state.batchState);
   }
@@ -150,18 +152,28 @@ async function refreshPageStatus() {
           els.sessionCues.textContent = `Lectura interactiva · ${res.wordCount} palabras${videoPart}${
             res.alreadyDownloaded ? " · Ya descargado" : ""
           }`;
+          els.btnDownloadNow.textContent = "Descargar sesión actual (.md)";
         } else if (res.contentType === "quiz") {
           els.sessionCues.textContent = `Quiz · ${res.quizCount} preguntas${
             res.alreadyDownloaded ? " · Ya descargado" : ""
           }`;
+          els.btnDownloadNow.textContent = "Descargar sesión actual (.md)";
+        } else if (res.contentType === "document") {
+          const ext = res.fileExt || "pdf";
+          els.sessionCues.textContent = `Documento (.${ext})${
+            res.alreadyDownloaded ? " · Ya descargado" : ""
+          }`;
+          els.btnDownloadNow.textContent = `Descargar documento (.${ext})`;
         } else {
           els.sessionCues.textContent = `${res.cueCount} líneas detectadas${
             res.alreadyDownloaded ? " · Ya descargado" : ""
           }`;
+          els.btnDownloadNow.textContent = "Descargar sesión actual (.md)";
         }
         els.btnDownloadNow.disabled = false;
       } else {
         els.sessionCues.textContent = "Sin contenido ni transcript detectado en esta sesión";
+        els.btnDownloadNow.textContent = "Descargar sesión actual (.md)";
         els.btnDownloadNow.disabled = true;
       }
 
@@ -198,6 +210,13 @@ els.toggleTimestamps.addEventListener("change", async () => {
   await chrome.runtime.sendMessage({
     type: "UPDATE_SETTINGS",
     includeTimestamps: els.toggleTimestamps.checked
+  });
+});
+
+els.toggleDocuments.addEventListener("change", async () => {
+  await chrome.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    downloadDocuments: els.toggleDocuments.checked
   });
 });
 
