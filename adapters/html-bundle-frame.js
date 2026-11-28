@@ -1029,6 +1029,286 @@
     return { markdownBody, wordCount, videoCount, subtitleCount };
   }
 
+  const evolveCourseCache = new Map();
+
+  function decodeHtmlEntities(str) {
+    return String(str || "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&rsquo;|&lsquo;/gi, "'")
+      .replace(/&ldquo;|&rdquo;/gi, '"')
+      .replace(/&ndash;/gi, "-")
+      .replace(/&mdash;/gi, "—")
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  }
+
+  function stripHtmlToPlain(html) {
+    return normalizeText(decodeHtmlEntities(String(html || "").replace(/<[^>]+>/g, " ")));
+  }
+
+  function htmlSnippetToMarkdown(html) {
+    if (!html || typeof html !== "string") return "";
+
+    if (typeof DOMParser !== "undefined") {
+      try {
+        const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+        const container = doc.body && doc.body.firstElementChild;
+        if (container) {
+          const out = [];
+          const serializeNode = (node) => {
+            if (!node || node.nodeType !== 1) return;
+            const tag = node.tagName;
+            if (SKIP_TAGS.has(tag)) return;
+            if (/^H[1-4]$/.test(tag)) {
+              const t = getDirectOrInlineText(node);
+              if (t) out.push(`${"#".repeat(Math.min(4, Math.max(2, parseInt(tag[1], 10) + 1)))} ${t}`);
+              return;
+            }
+            if (tag === "P") {
+              const t = getDirectOrInlineText(node, { preserveLinks: true });
+              if (t) out.push(t);
+              return;
+            }
+            if (tag === "BLOCKQUOTE") {
+              const t = getDirectOrInlineText(node, { preserveLinks: true });
+              if (t) out.push(`> ${t}`);
+              return;
+            }
+            if (tag === "UL" || tag === "OL") {
+              const items = Array.from(node.children || [])
+                .filter((c) => c.tagName === "LI")
+                .map((li, idx) => {
+                  const t = getDirectOrInlineText(li, { preserveLinks: true });
+                  if (!t) return "";
+                  return tag === "OL" ? `${idx + 1}. ${t}` : `- ${t}`;
+                })
+                .filter(Boolean);
+              if (items.length > 0) out.push(items.join("\n"));
+              return;
+            }
+            if (tag === "TABLE") {
+              const tbl = formatTable(node);
+              if (tbl) out.push(tbl);
+              return;
+            }
+            if (Array.from(node.children || []).length === 0 || !hasBlockChildren(node)) {
+              const t = getDirectOrInlineText(node, { preserveLinks: true });
+              if (t) out.push(t);
+              return;
+            }
+            for (const c of Array.from(node.children || [])) serializeNode(c);
+          };
+          for (const c of Array.from(container.children || [])) serializeNode(c);
+          if (out.length === 0) {
+            const plain = getDirectOrInlineText(container, { preserveLinks: true });
+            if (plain) out.push(plain);
+          }
+          if (out.length > 0) return out.join("\n\n");
+        }
+      } catch (_) {
+        // Fallback to regex converter below
+      }
+    }
+
+    let work = String(html).replace(/[\u200B-\u200D\uFEFF]/g, "");
+    work = work.replace(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, inner) => {
+      const label = stripHtmlToPlain(inner);
+      return label ? `[${label}](${href})` : "";
+    });
+    work = work.replace(/<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, lvl, inner) => {
+      const t = stripHtmlToPlain(inner);
+      return t ? `\n\n${"#".repeat(Math.min(4, Math.max(2, parseInt(lvl, 10) + 1)))} ${t}\n\n` : "";
+    });
+    work = work.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_, inner) => {
+      const t = normalizeText(decodeHtmlEntities(inner.replace(/<[^>]+>/g, " ")));
+      return t ? `\n- ${t}` : "";
+    });
+    work = work.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner) => {
+      const t = normalizeText(decodeHtmlEntities(inner.replace(/<[^>]+>/g, " ")));
+      return t ? `\n\n> ${t}\n\n` : "";
+    });
+    work = work.replace(/<\/(p|div|ul|ol|tr)>/gi, "\n\n");
+    work = work.replace(/<br\s*\/?>/gi, "\n");
+    work = work.replace(/<[^>]+>/g, " ");
+    work = decodeHtmlEntities(work);
+
+    const blocks = work
+      .split(/\n{2,}/)
+      .map((blk) =>
+        blk
+          .split("\n")
+          .map((line) => normalizeText(line))
+          .filter(Boolean)
+          .join("\n")
+      )
+      .filter(Boolean);
+
+    return blocks.join("\n\n");
+  }
+
+  function extractEvolvePageFromData({ pageId, articles = [], blocks = [], components = [] } = {}) {
+    if (!pageId) return null;
+
+    const bySort = (a, b) => (a._sortOrder ?? 0) - (b._sortOrder ?? 0);
+    const isActive = (el) => el && el._isEnabled !== false && !el._isHidden;
+
+    const pageArticles = articles.filter((a) => isActive(a) && a._parentId === pageId).sort(bySort);
+    if (pageArticles.length === 0) return null;
+
+    const outBlocks = [];
+    let lastOut = "";
+    let videoCount = 0;
+    let subtitleCount = 0;
+
+    const pushOut = (txt) => {
+      const cleaned = String(txt || "").trim();
+      if (!cleaned || cleaned === lastOut) return;
+      lastOut = cleaned;
+      outBlocks.push(cleaned);
+    };
+
+    for (const article of pageArticles) {
+      const artBlocks = blocks.filter((b) => isActive(b) && b._parentId === article._id).sort(bySort);
+      for (const block of artBlocks) {
+        const blockComps = components
+          .filter((c) => isActive(c) && c._parentId === block._id)
+          .sort((a, b) => {
+            const diff = (a._sortOrder ?? 0) - (b._sortOrder ?? 0);
+            if (diff !== 0) return diff;
+            return String(a._layout || "").localeCompare(String(b._layout || ""));
+          });
+
+        for (const comp of blockComps) {
+          const heading = stripHtmlToPlain(comp.displayTitle || "");
+          if (heading) {
+            pushOut(`## ${heading}`);
+          }
+
+          const bodyMd = htmlSnippetToMarkdown(comp.body || "");
+          if (bodyMd) {
+            pushOut(bodyMd);
+          }
+
+          if (comp._media && comp._media._source) {
+            const srcMatch = String(comp._media._source).match(/src=["']([^"']+)["']/i);
+            const titleMatch = String(comp._media._source).match(/title=["']([^"']+)["']/i);
+            if (srcMatch) {
+              const normalized = normalizeVideoUrl(srcMatch[1]) || srcMatch[1];
+              const rawTitle = titleMatch ? decodeHtmlEntities(titleMatch[1]).trim() : "";
+              const label =
+                rawTitle && !/^youtube video player$/i.test(rawTitle)
+                  ? rawTitle
+                  : heading || "Video";
+              videoCount += 1;
+              pushOut(`> [${label}](${normalized})`);
+            }
+          }
+
+          if (comp._transcript && comp._transcript.body) {
+            const transcriptMd = htmlSnippetToMarkdown(comp._transcript.body);
+            if (transcriptMd) {
+              subtitleCount += 1;
+              pushOut(formatVideoTranscriptSection(transcriptMd));
+            }
+          }
+
+          if (Array.isArray(comp._items) && comp._items.length > 0) {
+            const items = comp._items
+              .slice()
+              .sort((a, b) => (a.itemIndex ?? 0) - (b.itemIndex ?? 0));
+
+            if (comp._component === "flipCard" || comp._component === "cardDrop") {
+              const cardLines = [];
+              for (const item of items) {
+                const frontTitle = stripHtmlToPlain(item.frontTitle || item.title || item.displayTitle || "");
+                const backTitle = stripHtmlToPlain(item.backTitle || "");
+                const body = htmlSnippetToMarkdown(item.backBody || item.body || item.text || "");
+                const title = frontTitle || backTitle;
+                if (title && body) {
+                  if (body.includes("\n")) {
+                    pushOut(`#### ${title}\n\n${body}`);
+                  } else {
+                    cardLines.push(`- **${title}:** ${body}`);
+                  }
+                } else if (title) {
+                  cardLines.push(`- **${title}**`);
+                } else if (body) {
+                  cardLines.push(`- ${body}`);
+                }
+              }
+              if (cardLines.length > 0) pushOut(cardLines.join("\n"));
+            } else if (comp._component === "mcq") {
+              const choices = items
+                .map((it) => stripHtmlToPlain(it.text || it.title || it.body || ""))
+                .filter(Boolean)
+                .map((t) => `- [ ] ${t}`);
+              if (choices.length > 0) pushOut(choices.join("\n"));
+            } else {
+              for (const item of items) {
+                const itemTitle = stripHtmlToPlain(item.title || item.displayTitle || item.label || "");
+                const itemBody = htmlSnippetToMarkdown(item.body || item.text || "");
+                if (itemTitle && itemBody) {
+                  pushOut(`#### ${itemTitle}\n\n${itemBody}`);
+                } else if (itemTitle) {
+                  pushOut(`#### ${itemTitle}`);
+                } else if (itemBody) {
+                  pushOut(itemBody);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const markdownBody = outBlocks.join("\n\n");
+    const wordCount = markdownBody ? markdownBody.split(/\s+/).filter(Boolean).length : 0;
+    if (!markdownBody || wordCount < 5) return null;
+
+    return { markdownBody, wordCount, videoCount, subtitleCount };
+  }
+
+  async function tryExtractEvolveFromUrl(frameUrl) {
+    try {
+      const u = new URL(frameUrl);
+      const hashMatch = (u.hash || "").match(/\/page\/([a-f0-9]+)/i);
+      if (!hashMatch) return null;
+      const pageId = hashMatch[1];
+
+      const baseDirUrl = `${u.origin}${u.pathname.replace(/\/[^/]*$/, "/")}`;
+      let courseDataPromise = evolveCourseCache.get(baseDirUrl);
+      if (!courseDataPromise) {
+        const courseEnBase = `${baseDirUrl}course/en/`;
+        courseDataPromise = Promise.all([
+          fetch(`${courseEnBase}articles.json`).then((r) => (r.ok ? r.json() : null)),
+          fetch(`${courseEnBase}blocks.json`).then((r) => (r.ok ? r.json() : null)),
+          fetch(`${courseEnBase}components.json`).then((r) => (r.ok ? r.json() : null))
+        ]).then(([articles, blocks, components]) => {
+          if (!Array.isArray(articles) || !Array.isArray(blocks) || !Array.isArray(components)) {
+            return null;
+          }
+          return { articles, blocks, components };
+        });
+        evolveCourseCache.set(baseDirUrl, courseDataPromise);
+      }
+
+      const courseData = await courseDataPromise;
+      if (!courseData) {
+        evolveCourseCache.delete(baseDirUrl);
+        return null;
+      }
+
+      return extractEvolvePageFromData({ pageId, ...courseData });
+    } catch (_) {
+      return null;
+    }
+  }
+
   // Browser iframe runtime
   if (typeof window !== "undefined" && typeof document !== "undefined" && window !== window.top) {
     let lastPostedSig = "";
@@ -1041,17 +1321,25 @@
     async function extractAndPost(force = false, allowClick = false) {
       if (isExtracting || isFullscreenActive()) return;
       isExtracting = true;
-      const canClickNow = allowClick && !isFullscreenActive() && !interactedUrls.has(location.href);
-      if (canClickNow) {
-        interactedUrls.add(location.href);
-      }
+      let usedInteractiveClick = false;
       try {
-        const rootEl = document.querySelector("main, article, [role='main']") || document.body;
-        const result = await extractDomToMarkdown(rootEl, {
-          includeTimestamps: currentIncludeTimestamps,
-          allowInteractiveClick: canClickNow
-        });
-        if (!result.markdownBody || result.wordCount < 5) return;
+        let result = await tryExtractEvolveFromUrl(location.href);
+
+        if (!result || !result.markdownBody) {
+          const canClickNow =
+            allowClick && !isFullscreenActive() && !interactedUrls.has(location.href);
+          if (canClickNow) {
+            interactedUrls.add(location.href);
+            usedInteractiveClick = true;
+          }
+          const rootEl = document.querySelector("main, article, [role='main']") || document.body;
+          result = await extractDomToMarkdown(rootEl, {
+            includeTimestamps: currentIncludeTimestamps,
+            allowInteractiveClick: canClickNow
+          });
+        }
+
+        if (!result || !result.markdownBody || result.wordCount < 5) return;
 
         const sig = `${location.href}|${result.wordCount}|${result.videoCount}|${result.markdownBody.slice(0, 120)}`;
         if (!force && sig === lastPostedSig) return;
@@ -1069,7 +1357,7 @@
           "*"
         );
       } finally {
-        if (canClickNow) {
+        if (usedInteractiveClick) {
           ignoreMutationsUntil = Date.now() + 2500;
         }
         isExtracting = false;
@@ -1106,6 +1394,12 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { parseVtt, extractDomToMarkdown };
+    module.exports = {
+      parseVtt,
+      extractDomToMarkdown,
+      htmlSnippetToMarkdown,
+      extractEvolvePageFromData,
+      tryExtractEvolveFromUrl
+    };
   }
 })();
