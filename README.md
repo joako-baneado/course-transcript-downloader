@@ -1,181 +1,284 @@
+<div align="center">
+
+<img src="icons/icon128.png" alt="Course Transcript Downloader" width="84" />
+
 # Course Transcript Downloader
 
-Extensión de Chrome (**Manifest V3**) diseñada para exportar automáticamente **transcripts de videos**, **lecturas interactivas (`html_bundle`)**, **quizzes (`ql-quiz`)** y **documentos/PDF** de cursos en **Markdown (`.md`)** limpio y organizado por carpetas numeradas.
+**Turn online courses into a clean, structured Markdown knowledge base — automatically.**
 
-> **Plataformas soportadas actualmente:** `skills.google`, `cloudskillsboost.google` (y módulos embebidos en `storage.googleapis.com/cloud-training/*`), con arquitectura modular por adaptadores lista para sumar otras plataformas.
+[![Chrome Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/mv3/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-10B981)](#architecture)
+[![Local First](https://img.shields.io/badge/Privacy-100%25%20Local-6366F1)](#why-course-transcript-downloader)
+[![Obsidian & Notion Ready](https://img.shields.io/badge/Output-Markdown%20%2B%20PDF-0F172A)](#showcases)
 
----
+[Features](#features) • [Showcases](#showcases) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Add a Platform](#add-a-new-platform)
 
-## Características principales
-
-- **Descarga automática inteligente:** Al abrir una lección, espera a que el contenido se estabilice (con debounce para no ralentizar la página) y guarda el archivo sin repetir sesiones ya descargadas.
-- **Organización automática por curso, módulo y orden:** Usa `<ql-contents-menu>` y los breadcrumbs para numerar carpetas de módulos y archivos (`01 - ...`, `02 - ...`).
-- **Soporte completo de formatos de curso:**
-  - **Videos:** Extrae el transcript con marcas de tiempo opcionales y añade el enlace normalizado de YouTube (`https://www.youtube.com/watch?v=...`).
-  - **Lecturas interactivas (`html_bundle`):** Convierte encabezados, párrafos, listas, tablas, **flipcards**, **pestañas (tabs)**, **carruseles/sliders**, **acordeones** e **hipervínculos en línea** (`[texto](url)`), además de delimitar el transcript de videos embebidos con `### Transcript del video`.
-  - **Quizzes (`ql-quiz`):** Exporta porcentaje mínimo, tipo de pregunta (*Opción única* / *Selección múltiple*), opciones en checkboxes (`- [ ]` / `- [x]`) y resultado/feedback si ya fue enviado.
-  - **Documentos / PDF:** Descarga guías de estudio y archivos adjuntos directamente en la carpeta del módulo correspondiente.
-- **Descarga por módulo o curso completo:** Desde el popup puedes descargar la sesión actual, recorrer **solo el módulo actual** o descargar **todo el curso en lote**.
+</div>
 
 ---
 
-## Showcase: Estructura de carpetas generada
+## Why Course Transcript Downloader?
 
-Dentro de tu carpeta **Descargas**, los archivos quedan ordenados exactamente en la secuencia del curso:
+Online learning platforms lock valuable knowledge inside dynamic web players, nested iframes, interactive widgets, and unsearchable quizzes. **Course Transcript Downloader** runs quietly in your browser and exports every session you open — or an entire module/course at once — into **numbered folders of clean `.md` and `.pdf` files**, ready for **Obsidian**, **Notion**, **NotebookLM**, or **AI/RAG workflows**.
+
+- **100% local & private:** Zero external servers, zero telemetry, zero accounts required.
+- **Zero build step:** Pure vanilla JavaScript with Manifest V3 — load it directly in Chrome in 15 seconds.
+- **Adapter-first architecture:** Built for **Google Skills** (`skills.google` / `cloudskillsboost.google`) out of the box, and cleanly extensible to any course platform.
+
+---
+
+## Features
+
+| Capability | What it does |
+| :--- | :--- |
+| **Auto-Capture Mode** | Automatically saves each lesson once the SPA settles, skipping duplicates via local history. |
+| **4 Content Extractors** | Supports **Video Transcripts**, **Interactive Readings (`html_bundle`)**, **Quizzes**, and **PDF / Study Guides**. |
+| **Numbered Folder Tree** | Organizes files into `<Course>/<01 - Module>/<01 - Lesson>.md` matching the exact syllabus order. |
+| **Interactive Widget Parser** | Extracts **flipcards**, **tabs**, **carousels/sliders**, **accordions**, **tables**, and **inline links** `[text](url)`. |
+| **Clean Video Metadata** | Normalizes embedded YouTube links (`watch?v=...`) and isolates video speech under `### Transcript del video`. |
+| **Module & Course Batching** | Download the **current session**, **current module only**, or **entire course** hands-free. |
+| **Performance & UX Safe** | Debounced DOM observer, cached syllabus parsing, and automatic pause while watching videos in fullscreen. |
+
+---
+
+## Showcases
+
+### Organized Output Tree
+
+Inside your Chrome **Downloads** directory, every course becomes a clean, ordered archive:
 
 ```text
-Descargas/
-└── Gen AI- Beyond the Chatbot/
-    ├── 01 - Course introduction/
-    │   └── 01 - Executive introduction.md
-    ├── 02 - Introduction to gen AI for businesses/
-    │   ├── 01 - Introduction to Gen AI- Beyond the Chatbot.md
-    │   ├── 02 - The business impact of generative AI.md
-    │   ├── 03 - Agent Platform and multimodal gen AI.md
-    │   └── 04 - Quiz 1.md
-    ├── 03 - Introduction to gen AI foundations/
-    │   ├── 01 - Foundations of gen AI.md
-    │   └── ...
-    └── 05 - Course resources/
-        └── 01 - Course study guide.pdf
+Downloads/
+└── Cloud Architecture Fundamentals/
+    ├── 01 - Core Concepts/
+    │   └── 01 - Welcome & Course Overview.md
+    ├── 02 - Designing Scalable Systems/
+    │   ├── 01 - Distributed Systems Principles.md
+    │   ├── 02 - Load Balancing & Caching Patterns.md
+    │   └── 03 - Module Checkpoint Quiz.md
+    └── 03 - Course Resources/
+        └── 01 - Reference Architecture Study Guide.pdf
 ```
 
----
+### Markdown Output Examples
 
-## Showcases de salida en Markdown
-
-### 1. Sesión de Video (Transcript)
+<details open>
+<summary><strong>1. Video Session — Normalized YouTube link + timestamped or paragraph transcript</strong></summary>
 
 ```markdown
-# Executive introduction
+# Welcome & Course Overview
 
-- **Ruta:** Generative AI Leader Certification
-- **Curso:** Gen AI: Beyond the Chatbot
-- **Módulo:** Course introduction
+- **Ruta:** Cloud Architect Learning Path
+- **Curso:** Cloud Architecture Fundamentals
+- **Módulo:** Core Concepts
 - **Plataforma:** Google Skills
 - **Tipo:** Video (Transcript)
-- **URL:** https://www.skills.google/paths/1951/course_templates/1268/video/638548
-- **Video:** https://www.youtube.com/watch?v=_DMrYuPzUII
+- **URL:** https://www.skills.google/paths/100/course_templates/200/video/1001
+- **Video:** https://www.youtube.com/watch?v=dQw4w9WgXcQ
 - **Fecha:** 2026-11-28
 
 ---
 
 ## Transcript
 
-- **00:00** — EUGÉNIE RIVES: So when leader and team member are not leveraging gen AI, we see different risk coming with it.
-- **00:06** — One of the risk is slowing down productivity.
+- **00:00** — SPEAKER: Welcome to Cloud Architecture Fundamentals.
+- **00:05** — In this module, we explore how resilient systems handle traffic spikes.
+- **00:12** — Let us start by examining stateless services and horizontal scaling.
 ```
 
-*(Si desactivas **Incluir timestamps**, el transcript se agrupa automáticamente en párrafos corridos).*
+> Toggle **Incluir timestamps** off in the popup to merge cues into clean prose paragraphs instead.
 
-### 2. Lectura interactiva (`html_bundle` con widgets, enlaces y video embebido)
+</details>
+
+<details>
+<summary><strong>2. Interactive Reading — Flipcards, Tabs, Carousels, Inline Links & Embedded Video Transcript</strong></summary>
 
 ```markdown
-# The business impact of generative AI
+# Distributed Systems Principles
 
-- **Ruta:** Generative AI Leader Certification
-- **Curso:** Gen AI: Beyond the Chatbot
-- **Módulo:** Introduction to gen AI for businesses
+- **Ruta:** Cloud Architect Learning Path
+- **Curso:** Cloud Architecture Fundamentals
+- **Módulo:** Designing Scalable Systems
 - **Plataforma:** Google Skills
 - **Tipo:** Lectura interactiva
-- **URL:** https://www.skills.google/paths/1951/course_templates/1268/html_bundles/638550
+- **URL:** https://www.skills.google/paths/100/course_templates/200/html_bundles/1002
 - **Fecha:** 2026-11-28
 
 ---
 
-## Introduction
+## Overview
 
-> [The business impact of generative AI - Intro](https://www.youtube.com/watch?v=YovkGe8FtEY)
+> [Distributed Systems Intro](https://www.youtube.com/watch?v=abc123XYZ00)
 
 ---
 
 ### Transcript del video
 
-Brett: What do you think of when you hear generative AI? ...
+Host: Every distributed system balances consistency, availability, and partition tolerance.
 
 ---
 
-## Using generative AI
+## Core Pillars
 
-- **Create:** Generate new content.
-- **Summarize:** Condense large amounts of information into concise summaries.
+- **Reliability:** Recover gracefully from hardware or network failures.
+- **Scalability:** Handle growing load without degrading latency.
 
-#### Create
+#### Caching Strategies
 
-- Draft emails to clients using [Gemini in Gmail](https://workspace.google.com/products/gmail/).
+- Cache static assets at the edge using [Cloud CDN](https://cloud.google.com/cdn).
+- Reduce database read pressure with in-memory stores.
 ```
 
-### 3. Quiz (`ql-quiz`)
+</details>
+
+<details>
+<summary><strong>3. Quiz — Question types, passing threshold & Markdown checkboxes</strong></summary>
 
 ```markdown
-# Quiz 1
+# Module Checkpoint Quiz
 
-- **Ruta:** Generative AI Leader Certification
-- **Curso:** Gen AI: Beyond the Chatbot
-- **Módulo:** Introduction to gen AI for businesses
+- **Ruta:** Cloud Architect Learning Path
+- **Curso:** Cloud Architecture Fundamentals
+- **Módulo:** Designing Scalable Systems
 - **Plataforma:** Google Skills
 - **Tipo:** Quiz
 - **Porcentaje mínimo:** 75%
-- **URL:** https://www.skills.google/paths/1951/course_templates/1268/quizzes/638552
+- **URL:** https://www.skills.google/paths/100/course_templates/200/quizzes/1003
 - **Fecha:** 2026-11-28
 
 ---
 
 ## Pregunta 1 *(Opción única)*
 
-Which of the following defines generative AI?
+Which pattern improves read throughput by offloading repeated queries from the primary database?
 
-- [ ] A specific application, like a chatbot, that utilizes AI technology.
-- [ ] A type of artificial intelligence that analyzes existing data to identify patterns and make predictions.
-- [ ] A type of artificial intelligence that focuses on automating repetitive tasks and improving efficiency.
-- [ ] A type of artificial intelligence that can create new content, including images, text and music.
+- [ ] Synchronous two-phase commit
+- [ ] Read replicas paired with a caching layer
+- [ ] Increasing single-node vertical lock contention
+
+## Pregunta 2 *(Selección múltiple)*
+
+Which two practices improve fault tolerance across regions? Select two.
+
+- [ ] Multi-region active-active deployment
+- [ ] Hardcoding single-zone IP addresses
+- [ ] Automated health checks with failover routing
 ```
 
-### 4. Documento / PDF
+</details>
 
-Las sesiones de recursos (`Course study guide`, etc.) se descargan directamente desde su URL firmada con su extensión original (por ejemplo `05 - Course resources/01 - Course study guide.pdf`) cuando el interruptor **Descargar documentos / PDF** está activado.
+<details>
+<summary><strong>4. Resource / Study Guide — Automatic PDF & Document download</strong></summary>
+
+When a session contains a downloadable guide or slide deck (`document` activity), the extension resolves its file extension (`.pdf`, `.docx`, `.pptx`, `.xlsx`, etc.) and saves it directly into the numbered module folder:
+
+```text
+Downloads/Cloud Architecture Fundamentals/03 - Course Resources/01 - Reference Architecture Study Guide.pdf
+```
+
+You can enable or disable automatic PDF/document downloads anytime from the popup's **Descargar documentos / PDF** switch.
+
+</details>
 
 ---
 
-## Controles del Popup
+## Popup Controls
 
-| Control | Descripción |
+| Control | Behavior |
 | :--- | :--- |
-| **Descarga automática** | Guarda cada sesión al abrirla (evita duplicados usando el historial). |
-| **Incluir timestamps** | Alterna entre marcas de tiempo (`00:00`) o párrafos continuos. |
-| **Descargar documentos / PDF** | Habilita o deshabilita la descarga automática de PDFs y guías. |
-| **Descargar sesión actual (.md / .pdf)** | Fuerza la descarga inmediata de la actividad abierta. |
-| **Descargar módulo actual (N)** | Recorre únicamente las `N` sesiones del módulo actual y se detiene al terminar. |
-| **Descargar curso en lote** | Avanza automáticamente sesión por sesión con el botón `Next`. |
-| **Limpiar historial** | Borra el registro para permitir volver a descargar sesiones automáticamente. |
+| **Descarga automática** | Automatically saves supported lessons on navigation (deduplicated via history). |
+| **Incluir timestamps** | Switch between `00:00` timestamp bullets and clean prose paragraphs. |
+| **Descargar documentos / PDF** | Toggle automatic download of attached PDFs and study guides. |
+| **Descargar sesión actual** | Immediately export the active video, interactive reading, quiz, or PDF. |
+| **Descargar módulo actual (N)** | Batch-download only the `N` items in the current module, then stop cleanly. |
+| **Descargar curso en lote** | Step through the entire course via `Next` until completion. |
+| **Limpiar historial** | Reset download history so previously captured sessions can be auto-saved again. |
 
 ---
 
-## Instalación en Chrome (Modo desarrollador)
+## Quick Start
 
-1. Clona o descarga este repositorio.
-2. Abre `chrome://extensions` en Google Chrome.
-3. Activa el **Modo de desarrollador** (esquina superior derecha).
-4. Haz clic en **Cargar descomprimida** (`Load unpacked`) y selecciona la carpeta del proyecto (`course-transcript-downloader`).
-5. Abre cualquier curso en `skills.google` o `cloudskillsboost.google`.
+1. **Clone or download** this repository:
+   ```bash
+   git clone https://github.com/joako-baneado/course-transcript-downloader.git
+   ```
+2. Open **`chrome://extensions`** in Google Chrome.
+3. Enable **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the `course-transcript-downloader` folder.
+5. Open any course on **`skills.google`** or **`cloudskillsboost.google`** and start navigating!
 
 ---
 
-## Arquitectura y cómo agregar otra plataforma
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Course Page (Light + Shadow DOM)"] --> B["Platform Adapter (google-skills.js)"]
+    F["Embedded Iframe (html-bundle-frame.js)"] -->|postMessage| C["Orchestrator (content.js)"]
+    B --> C
+    C -->|Format Markdown & Path| D["Shared Core (adapters/base.js)"]
+    C -->|Download & History| E["Service Worker (background.js)"]
+    P["Popup UI (popup.html / popup.js)"] <-->|Settings & Batch State| E
+    E -->|chrome.downloads| G["Downloads/<Course>/<01 - Module>/<01 - Lesson>.md"]
+```
 
 ```text
 course-transcript-downloader/
-├── manifest.json                 # Configuración Manifest V3 y permisos
-├── background.js                 # Service worker: chrome.downloads, historial y estado del lote
-├── content.js                    # Observador SPA con debounce, toast y orquestación de lote
-├── popup.html / .css / .js       # Interfaz emergente con interruptores, acciones e historial
-├── icons/                        # Iconos PNG (16, 48, 128)
+├── manifest.json                 # Manifest V3 config, host permissions & content scripts
+├── background.js                 # Service worker: chrome.downloads, storage, history & batch queue
+├── content.js                    # Debounced SPA observer, fullscreen guard, toast & batch runner
+├── popup.html / .css / .js       # Popup UI with toggles, session status, batch controls & history
+├── icons/                        # Extension icons (16x16, 48x48, 128x128)
 └── adapters/
-    ├── base.js                   # Namespace CTD, Shadow DOM walker, rutas y formateador Markdown
-    ├── google-skills.js          # Adaptador para skills.google y cloudskillsboost.google
-    └── html-bundle-frame.js      # Extractor en iframe para lecturas HTML5 y pistas WebVTT
+    ├── base.js                   # CTD namespace, deep Shadow DOM walker, path builder & Markdown formatter
+    ├── google-skills.js          # Google Skills / Cloud Skills Boost adapter (videos, quizzes, docs, syllabus)
+    └── html-bundle-frame.js      # Cross-origin iframe extractor for HTML5 interactive lessons & WebVTT
 ```
 
-Para añadir soporte a otra plataforma (Coursera, Udemy, Platzi, etc.):
-1. Crea un nuevo archivo en `adapters/<plataforma>.js` llamando a `CTD.registerAdapter({ id, name, matches, extract, getNextControl })`.
-2. Registra su dominio en `host_permissions` y `content_scripts` dentro de `manifest.json`.
+---
+
+## Add a New Platform
+
+Extending the extension to **Coursera**, **Udemy**, **edX**, or custom LMS portals takes two small steps:
+
+1. Create `adapters/<platform>.js` and register an adapter:
+   ```javascript
+   CTD.registerAdapter({
+     id: "my-platform",
+     name: "My Platform",
+     matches(url) {
+       return new URL(url).hostname.includes("example.com");
+     },
+     extract() {
+       return {
+         platform: "My Platform",
+         course: "Course Name",
+         module: "Module Name",
+         title: "Lesson Title",
+         url: location.href,
+         cues: [{ time: "00:00", text: "..." }]
+       };
+     },
+     getNextControl() {
+       return document.querySelector("button.next-lesson");
+     }
+   });
+   ```
+2. Add the platform's host pattern and adapter script to `manifest.json`.
+
+---
+
+## Roadmap
+
+- [ ] Additional platform adapters (Coursera, Udemy, edX)
+- [ ] Optional single-file course bundle export (`.md` merged per module/course)
+- [ ] Custom filename template settings in the popup
+- [ ] Keyboard shortcut to trigger instant capture
+
+---
+
+## Contributing
+
+Contributions, bug reports, and new platform adapters are welcome! Feel free to open an issue or submit a pull request.
+
+If this project saves you time while studying, consider giving it a **Star** ⭐ on GitHub!
