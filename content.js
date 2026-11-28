@@ -8,7 +8,9 @@
   if (!activeAdapter) return;
 
   let stabilizeTimer = null;
+  let mutationDebounceTimer = null;
   let lastCueSignature = "";
+  let settledSessionUrl = "";
   let batchRunning = false;
   let toastTimeout = null;
   let latestBundlePayload = null;
@@ -19,6 +21,7 @@
     if (scope !== lastUrlScope) {
       lastUrlScope = scope;
       latestBundlePayload = null;
+      settledSessionUrl = "";
     }
   }
 
@@ -211,10 +214,13 @@
         showToast(`✓ ${label} (.md): ${extracted.title}`);
       }
     }
+
+    settledSessionUrl = `${location.pathname}${location.search}`;
   }
 
   function scheduleStabilizationCheck() {
-    if (isFullscreenActive()) return;
+    if (batchRunning || isFullscreenActive()) return;
+    resetBundleIfNavigated();
     const extracted = extractCurrentSession();
     const sig = extracted
       ? extracted.contentType === "html_bundle"
@@ -234,6 +240,16 @@
       lastCueSignature = "";
       clearTimeout(stabilizeTimer);
     }
+  }
+
+  function onDomMutation() {
+    resetBundleIfNavigated();
+    const currentScope = `${location.pathname}${location.search}`;
+    if (batchRunning || isFullscreenActive() || settledSessionUrl === currentScope) return;
+    clearTimeout(mutationDebounceTimer);
+    mutationDebounceTimer = setTimeout(() => {
+      scheduleStabilizationCheck();
+    }, 500);
   }
 
   function wait(ms) {
@@ -429,7 +445,7 @@
   });
 
   const observer = new MutationObserver(() => {
-    scheduleStabilizationCheck();
+    onDomMutation();
   });
 
   if (document.body) {

@@ -81,27 +81,55 @@
     return items;
   }
 
+  let cachedModulesSource = null;
+  let cachedModules = null;
+
   function extractCourseModules() {
-    const menuEl = CTD.queryAllDeep("ql-contents-menu")[0];
+    const menuEl =
+      document.querySelector("ql-contents-menu") || CTD.queryAllDeep("ql-contents-menu")[0];
     if (!menuEl) return [];
 
-    let rawModules = null;
     if (Array.isArray(menuEl.modules)) {
-      rawModules = menuEl.modules;
-    } else {
-      const rawAttr = menuEl.getAttribute ? menuEl.getAttribute("modules") : "";
-      if (rawAttr) {
-        try {
-          rawModules = JSON.parse(rawAttr);
-        } catch (_) {
-          rawModules = null;
-        }
+      if (cachedModulesSource === menuEl.modules && cachedModules) {
+        return cachedModules;
       }
+      cachedModulesSource = menuEl.modules;
+      cachedModules = menuEl.modules.map((mod, modIdx) => ({
+        id: String(mod.id || ""),
+        index: modIdx + 1,
+        title: normalizeText(mod.title || ""),
+        activities: (mod.steps || [])
+          .flatMap((step) => step.activities || [])
+          .map((a, actIdx) => ({
+            id: String(a.id || ""),
+            index: actIdx + 1,
+            type: a.type || "",
+            title: normalizeText(a.title || ""),
+            href: a.href || "",
+            disabled: Boolean(a.disabled || a.isLocked)
+          }))
+      }));
+      return cachedModules;
+    }
+
+    const rawAttr = menuEl.getAttribute ? menuEl.getAttribute("modules") : "";
+    if (!rawAttr) return [];
+
+    if (cachedModulesSource === rawAttr && cachedModules) {
+      return cachedModules;
+    }
+
+    let rawModules = null;
+    try {
+      rawModules = JSON.parse(rawAttr);
+    } catch (_) {
+      rawModules = null;
     }
 
     if (!Array.isArray(rawModules)) return [];
 
-    return rawModules.map((mod, modIdx) => ({
+    cachedModulesSource = rawAttr;
+    cachedModules = rawModules.map((mod, modIdx) => ({
       id: String(mod.id || ""),
       index: modIdx + 1,
       title: normalizeText(mod.title || ""),
@@ -116,6 +144,7 @@
           disabled: Boolean(a.disabled || a.isLocked)
         }))
     }));
+    return cachedModules;
   }
 
   function extractActivityIdFromPath(pathname) {
@@ -397,7 +426,11 @@
   }
 
   function extractQuizData() {
-    const quizEl = CTD.queryAllDeep("ql-quiz")[0];
+    const quickQuiz = document.querySelector("ql-quiz");
+    if (!quickQuiz && !/\/quizzes\//i.test(location.pathname)) {
+      return null;
+    }
+    const quizEl = quickQuiz || CTD.queryAllDeep("ql-quiz")[0];
     if (!quizEl) return null;
 
     const quizVersion = parseJsonProp(quizEl, "quizVersion", "quizVersion");
@@ -538,7 +571,9 @@
     },
 
     extract() {
-      const meta = extractMetadata();
+      if (/\/(html_bundles|quizzes)\//i.test(location.pathname)) {
+        return null;
+      }
       const container = findTranscriptContainer();
       const cues = extractCuesFromContainer(container);
 
@@ -546,6 +581,7 @@
         return null;
       }
 
+      const meta = extractMetadata();
       return {
         platform: "Google Skills",
         learningPath: meta.learningPath,
