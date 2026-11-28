@@ -12,6 +12,7 @@
 
   function normalizeText(text) {
     return (text || "")
+      .replace(/[\u200B-\u200D\uFEFF]/g, "")
       .replace(/\s+/g, " ")
       .trim()
       .replace(/\s+([.,;:!?])/g, "$1")
@@ -388,6 +389,78 @@
     return false;
   }
 
+  function isProgressiveContainer(el) {
+    if (!el || el.nodeType !== 1 || OUTER_SKIP_WIDGET_TAGS.has(el.tagName)) return false;
+    const cls = getClassString(el);
+    const id = el.id || "";
+    if (!/(flowchart|timeline|step-?by-?step|stepper|process|reveal|progressive|branching)/i.test(`${cls} ${id}`)) {
+      return false;
+    }
+    if (/(item|btn|button|icon|header|body|text|title)/i.test(cls)) {
+      return false;
+    }
+    return true;
+  }
+
+  function isInsideExcludedControl(el, stopAt) {
+    let cur = el ? el.parentElement : null;
+    while (cur && cur !== stopAt) {
+      if (
+        cur.tagName === "NAV" ||
+        cur.tagName === "HEADER" ||
+        cur.tagName === "FOOTER" ||
+        getAttr(cur, "role") === "tablist" ||
+        isCarouselContainer(cur) ||
+        isTranscriptContainer(cur)
+      ) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  async function expandRevealButtonsInRoot(rootEl) {
+    const buttons = findAllNodes(rootEl, (c) => {
+      if (c.tagName !== "BUTTON" && getAttr(c, "role") !== "button") return false;
+      if (c.hidden || c.disabled || getAttr(c, "aria-disabled") === "true") return false;
+      if (isInsideExcludedControl(c, rootEl)) return false;
+
+      const cls = getClassString(c);
+      const aria = getAttr(c, "aria-label");
+      const title = getAttr(c, "title");
+      const text = getDirectOrInlineText(c);
+      const combined = `${cls} ${aria} ${title} ${text}`;
+
+      if (/(prev|back|close|transcript|play|pause|mute|fullscreen|settings|submit|feedback)/i.test(combined)) {
+        return false;
+      }
+      return (
+        /^(continue|next|show more|reveal|next step|reveal next|arrow_downward|expand_more)$/i.test(text || aria) ||
+        /(reveal-btn|continue-btn|next-step|flowchart.*btn|down-arrow|arrow-down)/i.test(combined)
+      );
+    });
+
+    for (const btn of buttons) {
+      if (typeof btn.click !== "function") continue;
+      let prevLen = getDirectOrInlineText(rootEl).length;
+      let stagnant = 0;
+      for (let i = 0; i < 12; i++) {
+        if (btn.hidden || btn.disabled || getAttr(btn, "aria-disabled") === "true") break;
+        btn.click();
+        await wait(160);
+        const curLen = getDirectOrInlineText(rootEl).length;
+        if (curLen <= prevLen) {
+          stagnant += 1;
+          if (stagnant >= 2) break;
+        } else {
+          stagnant = 0;
+          prevLen = curLen;
+        }
+      }
+    }
+  }
+
   function formatDuplicatedLeadText(text) {
     const m = text.match(/^(.{2,45}?)\s+\1\s+(.+)$/i);
     if (m) {
@@ -437,10 +510,15 @@
       return { markdownBody: "", wordCount: 0, videoCount: 0, subtitleCount: 0 };
     }
 
+    if (allowInteractiveClick && !isFullscreenActive()) {
+      await expandRevealButtonsInRoot(rootEl);
+    }
+
     const blocks = [];
     let lastBlock = "";
     let videoCount = 0;
     let subtitleCount = 0;
+    const visitedProgressive = new Set();
 
     const createPusher = (targetList) => {
       let localLast = "";
@@ -752,6 +830,54 @@
       return extractedAny;
     };
 
+    const extractProgressive = async (container, pushBlock, insideTranscript) => {
+      if (visitedProgressive.has(container)) return false;
+      visitedProgressive.add(container);
+
+      if (allowInteractiveClick && !isFullscreenActive()) {
+        const revealBtn = findAllNodes(container, (c) => {
+          if (c.tagName !== "BUTTON" && getAttr(c, "role") !== "button") return false;
+          if (c.hidden || c.disabled || getAttr(c, "aria-disabled") === "true") return false;
+          const cls = getClassString(c);
+          const aria = getAttr(c, "aria-label");
+          const title = getAttr(c, "title");
+          const text = getDirectOrInlineText(c);
+          const combined = `${cls} ${aria} ${title} ${text}`;
+          if (/(prev|back|close|transcript|play|pause|mute|fullscreen)/i.test(combined)) {
+            return false;
+          }
+          return /(next|reveal|continue|more|expand|down|arrow|step|show)/i.test(combined);
+        })[0];
+
+        if (revealBtn && typeof revealBtn.click === "function") {
+          let prevLen = getDirectOrInlineText(container).length;
+          let stagnant = 0;
+          for (let i = 0; i < 15; i++) {
+            if (revealBtn.hidden || revealBtn.disabled || getAttr(revealBtn, "aria-disabled") === "true") {
+              break;
+            }
+            revealBtn.click();
+            await wait(160);
+            const curLen = getDirectOrInlineText(container).length;
+            if (curLen <= prevLen) {
+              stagnant += 1;
+              if (stagnant >= 2) break;
+            } else {
+              stagnant = 0;
+              prevLen = curLen;
+            }
+          }
+        }
+      }
+
+      const body = await extractSubtreeBlocks(container, insideTranscript, true);
+      if (body) {
+        pushBlock(body);
+        return true;
+      }
+      return false;
+    };
+
     const walk = async (node, pushBlock, insideTranscript = false, ignoreHidden = false) => {
       if (!node || node.nodeType !== 1) return;
       const tag = node.tagName;
@@ -796,6 +922,10 @@
 
       if (isAccordionContainer(node)) {
         if (await extractAccordion(node, pushBlock, insideTranscript)) return;
+      }
+
+      if (isProgressiveContainer(node)) {
+        if (await extractProgressive(node, pushBlock, insideTranscript)) return;
       }
 
       if (tag === "BUTTON" || (insideTranscript && tag === "SUMMARY")) {
