@@ -7,7 +7,10 @@ const DEFAULT_SETTINGS = {
 
 const DEFAULT_BATCH_STATE = {
   active: false,
+  mode: "course",
   tabId: null,
+  moduleTitle: "",
+  queue: [],
   count: 0,
   visitedKeys: [],
   lastError: null
@@ -140,7 +143,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "START_BATCH": {
         const batchState = {
           active: true,
+          mode: msg.mode === "module" ? "module" : "course",
           tabId: msg.tabId,
+          moduleTitle: msg.moduleTitle || "",
+          queue: Array.isArray(msg.queue) ? msg.queue : [],
           count: 0,
           visitedKeys: [],
           lastError: null
@@ -175,6 +181,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           ...(typeof msg.active === "boolean" ? { active: msg.active } : {}),
           ...(typeof msg.count === "number" ? { count: msg.count } : {}),
           ...(Array.isArray(msg.visitedKeys) ? { visitedKeys: msg.visitedKeys } : {}),
+          ...(Array.isArray(msg.queue) ? { queue: msg.queue } : {}),
           ...(msg.lastError !== undefined ? { lastError: msg.lastError } : {})
         };
         await chrome.storage.local.set({ batchState: nextState });

@@ -8,6 +8,7 @@ const els = {
   sessionTitle: document.getElementById("session-title"),
   sessionCues: document.getElementById("session-cues"),
   btnDownloadNow: document.getElementById("btn-download-now"),
+  btnBatchModule: document.getElementById("btn-batch-module"),
   btnBatch: document.getElementById("btn-batch"),
   statusMsg: document.getElementById("status-msg"),
   historyList: document.getElementById("history-list"),
@@ -17,6 +18,9 @@ const els = {
 let currentTabId = null;
 let pageSupported = false;
 let batchActive = false;
+let batchMode = "course";
+let currentModuleTitle = "";
+let currentModuleUrls = [];
 
 function showStatus(text) {
   if (!text) {
@@ -60,16 +64,44 @@ function renderHistory(historyList = []) {
 
 function renderBatchButton(batchState) {
   batchActive = Boolean(batchState?.active);
-  if (batchActive) {
+  batchMode = batchState?.mode === "module" ? "module" : "course";
+
+  const moduleReady = pageSupported && currentModuleUrls.length > 0;
+
+  if (batchActive && batchMode === "module") {
+    els.btnBatchModule.classList.remove("btn-secondary");
+    els.btnBatchModule.classList.add("btn-danger");
+    els.btnBatchModule.disabled = false;
+    els.btnBatchModule.textContent = `Detener módulo (${batchState.count || 0})`;
+
+    els.btnBatch.classList.remove("btn-danger");
+    els.btnBatch.classList.add("btn-secondary");
+    els.btnBatch.disabled = true;
+    els.btnBatch.textContent = "Descargar curso en lote";
+  } else if (batchActive) {
     els.btnBatch.classList.remove("btn-secondary");
     els.btnBatch.classList.add("btn-danger");
     els.btnBatch.disabled = false;
     els.btnBatch.textContent = `Detener descarga en lote (${batchState.count || 0})`;
+
+    els.btnBatchModule.classList.remove("btn-danger");
+    els.btnBatchModule.classList.add("btn-secondary");
+    els.btnBatchModule.disabled = true;
+    els.btnBatchModule.textContent = moduleReady
+      ? `Descargar módulo actual (${currentModuleUrls.length})`
+      : "Descargar módulo actual";
   } else {
     els.btnBatch.classList.remove("btn-danger");
     els.btnBatch.classList.add("btn-secondary");
     els.btnBatch.disabled = !pageSupported;
     els.btnBatch.textContent = "Descargar curso en lote";
+
+    els.btnBatchModule.classList.remove("btn-danger");
+    els.btnBatchModule.classList.add("btn-secondary");
+    els.btnBatchModule.disabled = !moduleReady;
+    els.btnBatchModule.textContent = moduleReady
+      ? `Descargar módulo actual (${currentModuleUrls.length})`
+      : "Descargar módulo actual";
   }
 
   if (batchState?.lastError && !batchActive) {
@@ -109,6 +141,9 @@ async function refreshPageStatus() {
       els.sessionCourse.textContent = scope || res.platform;
       els.sessionTitle.textContent = res.title || "Sesión actual";
 
+      currentModuleTitle = res.module || "";
+      currentModuleUrls = Array.isArray(res.moduleUrls) ? res.moduleUrls : [];
+
       if (res.hasTranscript) {
         if (res.contentType === "html_bundle") {
           const videoPart = res.videoCount > 0 ? ` · ${res.videoCount} video(s)` : "";
@@ -130,9 +165,7 @@ async function refreshPageStatus() {
         els.btnDownloadNow.disabled = true;
       }
 
-      if (!batchActive) {
-        els.btnBatch.disabled = false;
-      }
+      await refreshState();
       return;
     }
   } catch (_) {
@@ -140,6 +173,8 @@ async function refreshPageStatus() {
   }
 
   pageSupported = false;
+  currentModuleTitle = "";
+  currentModuleUrls = [];
   els.platformPill.textContent = "Página no compatible";
   els.platformPill.className = "pill pill-muted";
   els.sessionCourse.textContent = "Plataformas soportadas: Google Skills";
@@ -148,6 +183,7 @@ async function refreshPageStatus() {
   els.btnDownloadNow.disabled = true;
   if (!batchActive) {
     els.btnBatch.disabled = true;
+    els.btnBatchModule.disabled = true;
   }
 }
 
@@ -185,6 +221,25 @@ els.btnDownloadNow.addEventListener("click", async () => {
   }
 });
 
+els.btnBatchModule.addEventListener("click", async () => {
+  if (batchActive && batchMode === "module") {
+    await chrome.runtime.sendMessage({ type: "STOP_BATCH", reason: "Descarga de módulo detenida." });
+    await refreshState();
+    return;
+  }
+
+  if (typeof currentTabId !== "number" || currentModuleUrls.length === 0) return;
+  showStatus(`Iniciando descarga del módulo (${currentModuleUrls.length} sesiones)...`);
+  await chrome.runtime.sendMessage({
+    type: "START_BATCH",
+    tabId: currentTabId,
+    mode: "module",
+    moduleTitle: currentModuleTitle,
+    queue: currentModuleUrls
+  });
+  await refreshState();
+});
+
 els.btnBatch.addEventListener("click", async () => {
   if (batchActive) {
     await chrome.runtime.sendMessage({ type: "STOP_BATCH", reason: "Detenido por el usuario." });
@@ -194,7 +249,7 @@ els.btnBatch.addEventListener("click", async () => {
 
   if (typeof currentTabId !== "number") return;
   showStatus("Iniciando descarga por lote...");
-  await chrome.runtime.sendMessage({ type: "START_BATCH", tabId: currentTabId });
+  await chrome.runtime.sendMessage({ type: "START_BATCH", tabId: currentTabId, mode: "course" });
   await refreshState();
 });
 

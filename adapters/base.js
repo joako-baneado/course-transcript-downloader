@@ -125,7 +125,12 @@
     buildDownloadPath(meta = {}) {
       const lesson = this.sanitizePathSegment(meta.title || "session");
       if (meta.course && String(meta.course).trim()) {
-        return `${this.sanitizePathSegment(meta.course)}/${lesson}.md`;
+        const courseSeg = this.sanitizePathSegment(meta.course);
+        if (meta.module && String(meta.module).trim()) {
+          const moduleSeg = this.sanitizePathSegment(meta.module);
+          return `${courseSeg}/${moduleSeg}/${lesson}.md`;
+        }
+        return `${courseSeg}/${lesson}.md`;
       }
       return `Transcripts/${lesson}.md`;
     },

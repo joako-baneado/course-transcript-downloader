@@ -81,6 +81,76 @@
     return items;
   }
 
+  function extractCourseModules() {
+    const menuEl = CTD.queryAllDeep("ql-contents-menu")[0];
+    if (!menuEl) return [];
+
+    let rawModules = null;
+    if (Array.isArray(menuEl.modules)) {
+      rawModules = menuEl.modules;
+    } else {
+      const rawAttr = menuEl.getAttribute ? menuEl.getAttribute("modules") : "";
+      if (rawAttr) {
+        try {
+          rawModules = JSON.parse(rawAttr);
+        } catch (_) {
+          rawModules = null;
+        }
+      }
+    }
+
+    if (!Array.isArray(rawModules)) return [];
+
+    return rawModules.map((mod) => ({
+      id: String(mod.id || ""),
+      title: normalizeText(mod.title || ""),
+      activities: (mod.steps || [])
+        .flatMap((step) => step.activities || [])
+        .map((a) => ({
+          id: String(a.id || ""),
+          type: a.type || "",
+          title: normalizeText(a.title || ""),
+          href: a.href || "",
+          disabled: Boolean(a.disabled || a.isLocked)
+        }))
+    }));
+  }
+
+  function extractActivityIdFromPath(pathname) {
+    const m = String(pathname || "").match(/(?:video|html_bundles|quizzes|documents)\/(\d+)/i);
+    return m ? m[1] : "";
+  }
+
+  function findCurrentModule(modules, title = "") {
+    if (!Array.isArray(modules) || modules.length === 0) return null;
+    const currentPath = typeof location !== "undefined" ? location.pathname : "";
+    const currentId = extractActivityIdFromPath(currentPath);
+    const normalizedTitle = normalizeText(title).toLowerCase();
+
+    for (const mod of modules) {
+      for (const act of mod.activities || []) {
+        if (act.href && currentPath && act.href === currentPath) {
+          return mod;
+        }
+        if (currentId && act.id && String(act.id) === currentId) {
+          return mod;
+        }
+      }
+    }
+
+    if (normalizedTitle) {
+      for (const mod of modules) {
+        for (const act of mod.activities || []) {
+          if (act.title && act.title.toLowerCase() === normalizedTitle) {
+            return mod;
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
   function extractMetadata() {
     const crumbs = extractBreadcrumbs();
     let learningPath = "";
@@ -130,7 +200,11 @@
       ) || "Untitled Session";
     }
 
-    return { learningPath, course, module: "", title };
+    const modules = extractCourseModules();
+    const currentMod = findCurrentModule(modules, title);
+    const module = currentMod ? currentMod.title : "";
+
+    return { learningPath, course, module, title };
   }
 
   function countTimestampDescendants(container) {
@@ -399,6 +473,37 @@
 
     extractMetadata() {
       return extractMetadata();
+    },
+
+    getCurrentModuleInfo() {
+      const meta = extractMetadata();
+      const modules = extractCourseModules();
+      const currentMod = findCurrentModule(modules, meta.title);
+      if (!currentMod) {
+        return { moduleTitle: meta.module || "", activities: [] };
+      }
+
+      const downloadable = (currentMod.activities || [])
+        .filter((a) => a.href && !a.disabled)
+        .map((a) => {
+          let url = a.href;
+          try {
+            url = new URL(a.href, location.origin).href;
+          } catch (_) {
+            // Keep raw href
+          }
+          return {
+            id: a.id,
+            type: a.type,
+            title: a.title,
+            url
+          };
+        });
+
+      return {
+        moduleTitle: currentMod.title,
+        activities: downloadable
+      };
     },
 
     hasHtmlBundle() {

@@ -285,6 +285,20 @@
     return false;
   }
 
+  function isSameActivityUrl(candidateUrl, currentHref) {
+    try {
+      const a = new URL(candidateUrl, location.origin);
+      const b = new URL(currentHref, location.origin);
+      if (a.pathname === b.pathname) return true;
+      const re = /(?:video|html_bundles|quizzes|documents)\/(\d+)/i;
+      const ma = a.pathname.match(re);
+      const mb = b.pathname.match(re);
+      return Boolean(ma && mb && ma[1] === mb[1]);
+    } catch (_) {
+      return candidateUrl === currentHref;
+    }
+  }
+
   async function runBatchStep() {
     if (batchRunning) return;
     batchRunning = true;
@@ -308,13 +322,43 @@
           if (res?.ok && !res.skipped) {
             count += 1;
             visited.add(currentKey);
-            showToast(`Lote (${count}): ${extracted.title}`);
+            showToast(
+              `${batch.mode === "module" ? "Módulo" : "Lote"} (${count}): ${extracted.title}`
+            );
             await sendRuntimeMessage({
               type: "BATCH_PROGRESS",
               count,
               visitedKeys: Array.from(visited)
             });
           }
+        }
+
+        if (batch.mode === "module") {
+          const remainingQueue = (batch.queue || []).filter(
+            (u) => !isSameActivityUrl(u, location.href)
+          );
+          await sendRuntimeMessage({
+            type: "BATCH_PROGRESS",
+            count,
+            visitedKeys: Array.from(visited),
+            queue: remainingQueue
+          });
+
+          if (remainingQueue.length === 0) {
+            const modLabel = batch.moduleTitle ? `'${batch.moduleTitle}'` : "actual";
+            await sendRuntimeMessage({
+              type: "STOP_BATCH",
+              reason: `Módulo ${modLabel} completado (${count} sesiones descargadas).`
+            });
+            showToast(`✓ Módulo completado (${count} sesiones)`);
+            break;
+          }
+
+          const nextUrl = remainingQueue[0];
+          showToast(`Módulo (${count}): avanzando a la siguiente sesión...`);
+          await wait(700);
+          location.assign(nextUrl);
+          break;
         }
 
         const nextBtn = activeAdapter.getNextControl();
@@ -393,6 +437,10 @@
             typeof activeAdapter.extractMetadata === "function"
               ? activeAdapter.extractMetadata()
               : { learningPath: "", course: "", module: "", title: document.title };
+          const moduleInfo =
+            typeof activeAdapter.getCurrentModuleInfo === "function"
+              ? activeAdapter.getCurrentModuleInfo()
+              : { moduleTitle: fallbackMeta.module || "", activities: [] };
           const key = extracted ? buildLessonKey(extracted) : "";
           const alreadyDownloaded = Boolean(key && state?.downloadedHistory?.[key]);
 
@@ -410,7 +458,8 @@
             title: extracted?.title || fallbackMeta.title || document.title,
             learningPath: extracted?.learningPath || fallbackMeta.learningPath || "",
             course: extracted?.course || fallbackMeta.course || "",
-            module: extracted?.module || fallbackMeta.module || "",
+            module: extracted?.module || moduleInfo.moduleTitle || fallbackMeta.module || "",
+            moduleUrls: moduleInfo.activities.map((a) => a.url),
             alreadyDownloaded,
             hasNext: Boolean(activeAdapter.getNextControl())
           });
@@ -469,4 +518,14 @@
 
   // Initial check on load (handles auto-download & resuming batch after full page navigation)
   setTimeout(scheduleStabilizationCheck, 800);
+  setTimeout(async () => {
+    try {
+      const state = await sendRuntimeMessage({ type: "GET_STATE" });
+      if (state?.batchState?.active && state.batchState.mode === "module" && !batchRunning) {
+        runBatchStep();
+      }
+    } catch (_) {
+      // Ignore extension context errors
+    }
+  }, 1000);
 })();
