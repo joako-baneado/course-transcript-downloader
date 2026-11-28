@@ -160,7 +160,8 @@
         course: extracted.course,
         module: extracted.module,
         platform: extracted.platform,
-        url: extracted.url
+        url: extracted.url,
+        videoUrl: extracted.videoUrl || ""
       },
       isAuto
     });

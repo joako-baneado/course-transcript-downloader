@@ -273,6 +273,35 @@
     return cues;
   }
 
+  function extractVideoUrl() {
+    const iframes = CTD.queryAllDeep(
+      'iframe[src*="youtube"], iframe[src*="youtu.be"], iframe[src*="vimeo"]'
+    );
+    for (const iframe of iframes) {
+      const normalized = CTD.normalizeVideoUrl(iframe.getAttribute("src") || "");
+      if (normalized) return normalized;
+    }
+
+    const ytElements = CTD.queryAllDeep("[video-id], [data-video-id], ql-youtube-video");
+    for (const el of ytElements) {
+      const candidate =
+        (el.getAttribute && (el.getAttribute("video-id") || el.getAttribute("data-video-id"))) ||
+        el.videoId ||
+        "";
+      if (typeof candidate === "string" && /^[A-Za-z0-9_-]{11}$/.test(candidate.trim())) {
+        return `https://www.youtube.com/watch?v=${candidate.trim()}`;
+      }
+    }
+
+    const links = CTD.queryAllDeep('a[href*="youtube.com/watch"], a[href*="youtu.be/"]');
+    for (const link of links) {
+      const normalized = CTD.normalizeVideoUrl(link.href || "");
+      if (normalized) return normalized;
+    }
+
+    return "";
+  }
+
   function isElementDisabled(el) {
     if (!el) return true;
     if (el.disabled === true) return true;
@@ -327,6 +356,7 @@
         module: meta.module,
         title: meta.title,
         url: location.href,
+        videoUrl: extractVideoUrl(),
         cues
       };
     },

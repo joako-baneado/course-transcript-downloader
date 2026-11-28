@@ -131,6 +131,38 @@
     },
 
     /**
+     * Normalize YouTube embed/short URLs into standard watch URLs.
+     */
+    normalizeVideoUrl(rawUrl) {
+      if (typeof rawUrl !== "string") return "";
+      const trimmed = rawUrl.trim();
+      if (!trimmed) return "";
+      try {
+        const u = new URL(trimmed);
+        const host = u.hostname.toLowerCase();
+        if (host.includes("youtube.com") || host.includes("youtube-nocookie.com")) {
+          const embedMatch = u.pathname.match(/\/embed\/([A-Za-z0-9_-]{11})/);
+          if (embedMatch) {
+            return `https://www.youtube.com/watch?v=${embedMatch[1]}`;
+          }
+          const v = u.searchParams.get("v");
+          if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) {
+            return `https://www.youtube.com/watch?v=${v}`;
+          }
+        }
+        if (host === "youtu.be") {
+          const shortMatch = u.pathname.match(/\/([A-Za-z0-9_-]{11})/);
+          if (shortMatch) {
+            return `https://www.youtube.com/watch?v=${shortMatch[1]}`;
+          }
+        }
+        return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+      } catch (_) {
+        return "";
+      }
+    },
+
+    /**
      * Format extracted transcript or interactive reading data into Markdown.
      */
     formatMarkdown({
@@ -140,6 +172,7 @@
       module = "",
       platform = "",
       url = "",
+      videoUrl = "",
       cues = [],
       bodyMarkdown = "",
       contentType = "video",
@@ -156,6 +189,8 @@
         lines.push(`- **Tipo:** Lectura interactiva`);
       }
       if (url) lines.push(`- **URL:** ${url}`);
+      const normalizedVideo = this.normalizeVideoUrl(videoUrl);
+      if (normalizedVideo) lines.push(`- **Video:** ${normalizedVideo}`);
       lines.push(`- **Fecha:** ${date}`);
 
       if (bodyMarkdown && String(bodyMarkdown).trim()) {
